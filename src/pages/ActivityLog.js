@@ -13,6 +13,9 @@ const ACTIONS = [
   ['USER_CREATED', 'activityUserCreated'],
   ['USER_UPDATED', 'activityUserUpdated'],
   ['USER_DELETED', 'activityUserDeleted'],
+  ['EXPENSE_CREATED', 'activityExpenseCreated'],
+  ['EXPENSE_UPDATED', 'activityExpenseUpdated'],
+  ['EXPENSE_DELETED', 'activityExpenseDeleted'],
 ];
 
 const ActivityLog = () => {

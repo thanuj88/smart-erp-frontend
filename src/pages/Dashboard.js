@@ -264,7 +264,6 @@ const Dashboard = () => {
 
   const todayRevenue = dailySummary?.total_revenue || 0;
   const todayActualIncome = dailySummary?.total_actual_income || 0;
-  const todayProfit = dailySummary?.total_profit || 0;
   const todayCollections =
     (Number(dailySummary?.down_payment_income) || 0) +
     (Number(dailySummary?.installment_income) || 0);
@@ -293,14 +292,6 @@ const Dashboard = () => {
       sub: t('subCashPlusInstallment'),
       variant: 'metric-dark',
       icon: 'bi-graph-up',
-    },
-    show('cashProfit') && {
-      id: 'cashProfit',
-      label: t('widgetCashProfit'),
-      value: formatMoney(todayProfit),
-      sub: t('subOnCashSalesOnly'),
-      variant: 'metric-teal',
-      icon: 'bi-piggy-bank',
     },
     show('todaysBookings') && {
       id: 'todaysBookings',

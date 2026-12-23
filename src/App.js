@@ -42,6 +42,7 @@ import Promotions from './pages/Promotions';
 import PosRegister from './pages/PosRegister';
 
 import SalesReport from './pages/SalesReport';
+import Expenses from './pages/Expenses';
 
 import DiscountReport from './pages/DiscountReport';
 import RefundReport from './pages/RefundReport';
@@ -179,6 +180,8 @@ function AppRoutes() {
       <Route path="/sell" element={<ProtectedRoute requirePermission={PERMISSIONS.SALES_CREATE} requireModule={['retailPos', 'sessions']}><PosLayout><PosRegister /></PosLayout></ProtectedRoute>} />
 
       <Route path="/sales-report" element={<ProtectedRoute requirePermission={PERMISSIONS.REPORTS_VIEW}><Layout><SalesReport /></Layout></ProtectedRoute>} />
+
+      <Route path="/expenses" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.REPORTS_VIEW, PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.USERS_MANAGE]}><Layout><Expenses /></Layout></ProtectedRoute>} />
 
       <Route path="/discounts" element={<ProtectedRoute requirePermission={PERMISSIONS.REPORTS_VIEW}><Layout><DiscountReport /></Layout></ProtectedRoute>} />
 

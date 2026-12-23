@@ -19,7 +19,7 @@ const ProtectedRoute = ({ children, requireAdmin = false, requirePermission = nu
     return <Navigate to="/login" replace />;
   }
 
-  const storePaths = ['/', '/sell', '/inventory', '/categories', '/promotions', '/resources', '/packages', '/bookings', '/sales-report', '/discounts', '/refunds', '/users', '/customers', '/settings', '/installment-plans', '/installment-payments'];
+  const storePaths = ['/', '/sell', '/inventory', '/categories', '/promotions', '/resources', '/packages', '/bookings', '/sales-report', '/expenses', '/discounts', '/refunds', '/users', '/customers', '/settings', '/installment-plans', '/installment-payments'];
   if (isSuperAdmin && storePaths.includes(location.pathname) && !requirePermission) {
     return <Navigate to="/platform" replace />;
   }

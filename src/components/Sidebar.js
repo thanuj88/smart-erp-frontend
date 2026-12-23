@@ -36,6 +36,7 @@ const Sidebar = () => {
     hasPermission(PERMISSIONS.INVENTORY_VIEW);
   const showCategories = hasPermission(PERMISSIONS.INVENTORY_MANAGE);
   const showReports = hasPermission(PERMISSIONS.REPORTS_VIEW);
+  const showExpenses = isTeller || showReports || isAdmin;
   const showUsers =
     hasPermission(PERMISSIONS.USERS_MANAGE) || hasPermission(PERMISSIONS.USERS_VIEW);
   const showActivityLog = hasPermission(PERMISSIONS.USERS_MANAGE);
@@ -117,6 +118,9 @@ const Sidebar = () => {
               <NavItem to="/discounts" icon="bi-percent" label={t('discountsReport')} />
               <NavItem to="/refunds" icon="bi-arrow-counterclockwise" label={t('refundsReport')} />
             </>
+          )}
+          {showExpenses && (
+            <NavItem to="/expenses" icon="bi-wallet2" label={t('expenses')} />
           )}
         </SidebarSection>
 

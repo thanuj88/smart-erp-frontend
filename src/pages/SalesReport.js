@@ -38,7 +38,7 @@ const STATS_TAB_KEYS = [
   { id: 'overall', labelKey: 'overallStatistics' },
 ];
 
-const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t, showInstallments }) => (
+const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t, showInstallments, showProfit }) => (
   <div className="row g-3">
     {showInstallments && (
       <div className="col-12 col-sm-6 col-xl-3">
@@ -62,7 +62,7 @@ const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t, showInstallmen
         />
       </div>
     )}
-    <div className={`col-12 col-sm-6 ${showInstallments ? 'col-xl-3' : 'col-xl-6'}`}>
+    <div className={`col-12 col-sm-6 ${showInstallments || showProfit ? 'col-xl-3' : 'col-xl-6'}`}>
       <MetricCard
         label={showInstallments ? t('totalActualIncome') : t('totalRevenue')}
         value={formatMoney(showInstallments ? actualIncome(summary) : (summary?.total_revenue || 0))}
@@ -73,15 +73,28 @@ const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t, showInstallmen
         icon="bi-graph-up-arrow"
       />
     </div>
-    <div className={`col-12 col-sm-6 ${showInstallments ? 'col-xl-3' : 'col-xl-6'}`}>
-      <MetricCard
-        label={t('widgetCashProfit')}
-        value={formatMoney(summary?.total_profit || 0)}
-        sub={t('subOnCashSalesOnly')}
-        variant="metric-teal"
-        icon="bi-piggy-bank"
-      />
-    </div>
+    {showProfit && (
+      <div className="col-12 col-sm-6 col-xl-3">
+        <MetricCard
+          label={t('expenses')}
+          value={formatMoney(summary?.total_expenses || 0)}
+          sub={t('subExpensesPeriod')}
+          variant="metric-orange"
+          icon="bi-wallet2"
+        />
+      </div>
+    )}
+    {showProfit && (
+      <div className={`col-12 col-sm-6 ${showInstallments ? 'col-xl-3' : 'col-xl-3'}`}>
+        <MetricCard
+          label={t('profitAfterExpenses')}
+          value={formatMoney(summary?.total_profit || 0)}
+          sub={t('subProfitAfterExpenses')}
+          variant="metric-teal"
+          icon="bi-piggy-bank"
+        />
+      </div>
+    )}
   </div>
 );
 
@@ -333,6 +346,7 @@ const SalesReport = () => {
             collectionsSub={t('collectionsToday')}
             t={t}
             showInstallments={showInstallments}
+            showProfit={false}
           />
         )}
 
@@ -343,6 +357,7 @@ const SalesReport = () => {
             collectionsSub={t('collectionsWeek')}
             t={t}
             showInstallments={showInstallments}
+            showProfit={false}
           />
         )}
 
@@ -353,12 +368,13 @@ const SalesReport = () => {
             collectionsSub={t('collectionsMonth')}
             t={t}
             showInstallments={showInstallments}
+            showProfit
           />
         )}
 
         {statsTab === 'overall' && (
           <div className="row g-3">
-            <div className="col-12 col-sm-6 col-xl-4">
+            <div className="col-12 col-sm-6 col-xl-3">
               <MetricCard
                 label={t('totalSales')}
                 value={overallSummary?.total_sales || 0}
@@ -367,7 +383,7 @@ const SalesReport = () => {
                 icon="bi-receipt"
               />
             </div>
-            <div className="col-12 col-sm-6 col-xl-4">
+            <div className="col-12 col-sm-6 col-xl-3">
               <MetricCard
                 label={t('totalRevenue')}
                 value={formatMoney(overallSummary?.total_revenue || 0)}
@@ -376,11 +392,20 @@ const SalesReport = () => {
                 icon="bi-currency-dollar"
               />
             </div>
-            <div className="col-12 col-sm-6 col-xl-4">
+            <div className="col-12 col-sm-6 col-xl-3">
               <MetricCard
-                label={t('widgetCashProfit')}
+                label={t('expenses')}
+                value={formatMoney(overallSummary?.total_expenses || 0)}
+                sub={t('allTimeExpenses')}
+                variant="metric-orange"
+                icon="bi-wallet2"
+              />
+            </div>
+            <div className="col-12 col-sm-6 col-xl-3">
+              <MetricCard
+                label={t('profitAfterExpenses')}
                 value={formatMoney(overallSummary?.total_profit || 0)}
-                sub={t('allTimeCashSales')}
+                sub={t('subProfitAfterExpenses')}
                 variant="metric-teal"
                 icon="bi-graph-up"
               />

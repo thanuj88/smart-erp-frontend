@@ -540,6 +540,15 @@ export const packageService = {
   delete: async (id) => (await api.delete(`/packages/${id}`)).data,
 };
 
+export const expenseService = {
+  getAll: async () => (await api.get('/expenses')).data,
+  create: async (payload) => (await api.post('/expenses', payload)).data,
+  update: async (id, payload) => (await api.put(`/expenses/${id}`, payload)).data,
+  delete: async (id) => (await api.delete(`/expenses/${id}`)).data,
+  getCategories: async () => (await api.get('/expenses/categories')).data,
+  createCategory: async (payload) => (await api.post('/expenses/categories', payload)).data,
+};
+
 export const bookingService = {
   list: async (date) => {
     const params = {};
