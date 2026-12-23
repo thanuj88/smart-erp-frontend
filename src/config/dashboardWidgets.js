@@ -1,7 +1,7 @@
 export const DASHBOARD_WIDGETS = [
   { id: 'cashRevenue', labelKey: 'widgetCashRevenue', groupKey: 'widgetGroupMetrics', salesOnly: true },
   { id: 'installmentIn', labelKey: 'widgetInstallmentIn', groupKey: 'widgetGroupMetrics', salesOnly: true, module: 'installments' },
-  { id: 'actualIncome', labelKey: 'widgetActualIncome', groupKey: 'widgetGroupMetrics', salesOnly: true },
+  { id: 'actualIncome', labelKey: 'widgetActualIncome', groupKey: 'widgetGroupMetrics', salesOnly: true, module: 'installments' },
   { id: 'cashProfit', labelKey: 'widgetCashProfit', groupKey: 'widgetGroupMetrics', adminOnly: true },
   { id: 'salesChart', labelKey: 'widgetSalesChart', groupKey: 'widgetGroupCharts', salesOnly: true },
   { id: 'categoryMix', labelKey: 'widgetCategoryMix', groupKey: 'widgetGroupCharts', salesOnly: true },

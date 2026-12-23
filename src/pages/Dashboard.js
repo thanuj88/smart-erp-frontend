@@ -290,7 +290,7 @@ const Dashboard = () => {
       id: 'actualIncome',
       label: t('widgetActualIncome'),
       value: formatMoney(todayActualIncome),
-      sub: hasModule('installments') ? t('subCashPlusInstallment') : t('subCashSalesOnly'),
+      sub: t('subCashPlusInstallment'),
       variant: 'metric-dark',
       icon: 'bi-graph-up',
     },

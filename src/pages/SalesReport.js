@@ -64,9 +64,11 @@ const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t, showInstallmen
     )}
     <div className={`col-12 col-sm-6 ${showInstallments ? 'col-xl-3' : 'col-xl-6'}`}>
       <MetricCard
-        label={t('totalActualIncome')}
-        value={formatMoney(actualIncome(summary))}
-        sub={t('subCashRevenueAmount', { amount: formatMoney(summary?.total_revenue || 0) })}
+        label={showInstallments ? t('totalActualIncome') : t('totalRevenue')}
+        value={formatMoney(showInstallments ? actualIncome(summary) : (summary?.total_revenue || 0))}
+        sub={showInstallments
+          ? t('subCashRevenueAmount', { amount: formatMoney(summary?.total_revenue || 0) })
+          : t('subCashSalesOnly')}
         variant="metric-dark"
         icon="bi-graph-up-arrow"
       />
