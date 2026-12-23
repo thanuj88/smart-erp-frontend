@@ -166,6 +166,8 @@ const en = {
   checkOut: 'Check out',
   noShow: 'No show',
   cancelBooking: 'Cancel booking',
+  cancelBookingTitle: 'Cancel this booking?',
+  cancelBookingConfirm: 'Cancel {{name}} at {{time}}? The places will be released.',
   cancelPlayingTitle: 'Cancel this session?',
   cancelPlayingFree: 'This session has been playing for less than {{minutes}} minutes, so it will be cancelled with no charge.',
   cancelPlayingCharge: 'This session has been playing for {{minutes}} minutes or more, so the full amount of {{amount}} will be charged.',

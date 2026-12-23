@@ -4541,11 +4541,16 @@ body {
 }
 
 .bkcal-chip:hover,
-.bkcal-event:hover,
-.bkcal-chip.is-selected,
-.bkcal-event.is-selected {
+.bkcal-event:hover {
   outline: 2px solid var(--chip-border);
   z-index: 2;
+}
+
+.bkcal-chip.is-selected,
+.bkcal-event.is-selected {
+  outline: 2px solid #ff9f43;
+  box-shadow: 0 0 0 3px rgba(255, 159, 67, 0.38);
+  z-index: 3;
 }
 
 .bkcal-chip.is-completed,
@@ -4739,6 +4744,12 @@ body {
   padding: 0.85rem 1rem;
   border-bottom: 1px solid var(--dreams-border);
   background: var(--dreams-surface-2);
+}
+
+.bkcal-detail.is-selected {
+  background: rgba(255, 159, 67, 0.18);
+  border-bottom-color: rgba(255, 159, 67, 0.5);
+  box-shadow: inset 3px 0 0 #ff9f43;
 }
 
 .bkcal-legend {

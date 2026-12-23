@@ -4,14 +4,13 @@ import PageHeader from '../components/PageHeader';
 import AdminAlerts from '../components/AdminAlerts';
 import AdminLoading from '../components/AdminLoading';
 import BookingCalendar from '../components/BookingCalendar';
-import CheckinPrintLayer from '../components/CheckinPrintLayer';
 import { useAuth } from '../contexts/AuthContext';
-import { useBusinessName, useTenantSettings } from '../contexts/TenantSettingsContext';
+import { useConfirm } from '../contexts/ConfirmContext';
+import { useTenantSettings } from '../contexts/TenantSettingsContext';
 import { bookingService, customerService, packageService, resourceService } from '../services';
 import { isEventVenue, usesBookingAdvance } from '../config/venueTypes';
 import { localDate, timeLabel, toOffsetIso, weekdayKey } from '../utils/bookingTime';
 import { visibleBounds, wallParts } from '../utils/bookingCalendar';
-import { checkinPrintJob } from '../utils/checkinTicket';
 import { placesAt } from '../utils/floorCapacity';
 
 const WAITING = new Set(['pending', 'reserved']);
@@ -89,21 +88,11 @@ function emptyForm(packages, resources, date, minutes, collectAdvance) {
 
 function Bookings() {
   const { t } = useTranslation();
+  const { confirm } = useConfirm();
   const { term, user } = useAuth();
   const eventVenue = isEventVenue(user?.venueProfile?.type);
   const collectAdvance = usesBookingAdvance(user?.venueProfile?.type);
   const { formatMoney, symbol } = useTenantSettings();
-  const storeName = useBusinessName();
-  const [printJob, setPrintJob] = useState(null);
-
-  const printCheckin = (booking) => {
-    const job = checkinPrintJob(booking, {
-      store: storeName,
-      label: t('checkinTicket'),
-      guestFallback: t('walkIn'),
-    });
-    if (job) setPrintJob(job);
-  };
   const [view, setView] = useState('week');
   const [anchor, setAnchor] = useState(localDate());
   const [resources, setResources] = useState([]);
@@ -295,15 +284,23 @@ function Bookings() {
   const run = async (action, booking) => {
     setError('');
     try {
-      if (action === 'check-in') {
-        const checked = await bookingService.checkIn(booking.id, toOffsetIso(new Date()));
-        printCheckin(checked);
-        setSuccess(t('walkInStarted', { code: checked.checkin_code || '' }));
+      if (action === 'cancel') {
+        const start = wallParts(booking.starts_at);
+        const ok = await confirm({
+          title: t('cancelBookingTitle'),
+          message: t('cancelBookingConfirm', {
+            name: booking.child_name || booking.customer_name || t('walkIn'),
+            time: start ? timeLabel(start.minutes) : '',
+          }),
+          confirmLabel: t('cancelBooking'),
+          cancelLabel: t('Cancel'),
+          variant: 'danger',
+        });
+        if (!ok) return;
+        await bookingService.cancel(booking.id);
       }
-      if (action === 'cancel') await bookingService.cancel(booking.id);
-      if (action === 'no-show') await bookingService.noShow(booking.id);
       setSelected(null);
-      if (action !== 'check-in') setSuccess(t('bookingUpdated'));
+      setSuccess(t('bookingUpdated'));
       await load();
     } catch (err) {
       setError(err.response?.data?.error || t('bookingSaveFailed'));
@@ -330,11 +327,13 @@ function Bookings() {
         loading={loading}
         onViewChange={setView}
         onAnchorChange={setAnchor}
-        onSelect={setSelected}
+        onSelect={(booking) => setSelected((current) => (
+          current && String(current.id) === String(booking.id) ? null : booking
+        ))}
         onCreate={openNew}
       >
         {selected && (
-          <div className="bkcal-detail">
+          <div className="bkcal-detail is-selected">
             <div>
               <strong>{selected.child_name || selected.customer_name || t('walkIn')}</strong>
               <div className="text-muted">
@@ -359,18 +358,11 @@ function Bookings() {
               )}
               {selected.notes && <div className="small mt-1">{selected.notes}</div>}
             </div>
-            <div className="d-flex flex-wrap gap-2">
-              {WAITING.has(selected.status) && (
-                <button type="button" className="btn btn-primary" onClick={() => run('check-in', selected)}>{t('checkIn')}</button>
-              )}
-              {WAITING.has(selected.status) && (
-                <button type="button" className="btn btn-outline-secondary" onClick={() => run('no-show', selected)}>{t('noShow')}</button>
-              )}
-              {(WAITING.has(selected.status) || selected.status === 'checked_in') && (
+            {(WAITING.has(selected.status) || selected.status === 'checked_in') && (
+              <div className="d-flex flex-wrap gap-2">
                 <button type="button" className="btn btn-outline-danger" onClick={() => run('cancel', selected)}>{t('cancelBooking')}</button>
-              )}
-              <button type="button" className="btn btn-outline-secondary" onClick={() => setSelected(null)}>{t('close')}</button>
-            </div>
+              </div>
+            )}
           </div>
         )}
       </BookingCalendar>
@@ -666,7 +658,6 @@ function Bookings() {
           </div>
         </div>
       )}
-      <CheckinPrintLayer job={printJob} onDone={() => setPrintJob(null)} />
     </div>
   );
 }
