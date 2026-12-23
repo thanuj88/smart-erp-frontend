@@ -197,17 +197,9 @@ function Bookings() {
     ? (Number(selectedResource?.capacity) || requestedPeople)
     : requestedPeople;
   const peopleWord = term('people').toLowerCase();
-  const openTimes = startTimes.filter((time) => {
-    const places = placesAt(
-      dayBookings,
-      selectedResource,
-      form?.date,
-      time,
-      selectedPackage?.base_minutes,
-      Date.now()
-    );
-    return places.remaining >= requestedPlaces;
-  });
+  const timeOptions = form?.start_time && !startTimes.includes(form.start_time)
+    ? [...startTimes, form.start_time].sort()
+    : startTimes;
   const selectedPlaces = form?.start_time
     ? placesAt(
       dayBookings,
@@ -218,9 +210,7 @@ function Bookings() {
       Date.now()
     )
     : null;
-  const timeBlocked = Boolean(form?.start_time) && (
-    !openTimes.includes(form.start_time) || (selectedPlaces && selectedPlaces.remaining < requestedPlaces)
-  );
+  const timeBlocked = Boolean(form?.start_time) && selectedPlaces && selectedPlaces.remaining < requestedPlaces;
 
   const applyPackage = (packageId, current) => {
     const pkg = packages.find((item) => String(item.id) === String(packageId));
@@ -262,15 +252,6 @@ function Bookings() {
       setForm((prev) => ({ ...prev, customer_id: '' }));
     }
   };
-
-  useEffect(() => {
-    if (!showModal || !form) return;
-    if (form.start_time && openTimes.includes(form.start_time)) return;
-    const next = openTimes.find((time) => !form.start_time || time >= form.start_time) || openTimes[0] || '';
-    if (next !== (form.start_time || '')) {
-      setForm((prev) => (prev ? { ...prev, start_time: next } : prev));
-    }
-  }, [showModal, form, openTimes]);
 
   const create = async (event) => {
     event.preventDefault();
@@ -499,12 +480,17 @@ function Bookings() {
                         required
                       >
                         <option value="">{t('chooseTime')}</option>
-                        {openTimes.map((slot) => (
+                        {timeOptions.map((slot) => (
                           <option key={slot} value={slot}>{slot}</option>
                         ))}
                       </select>
-                      {selectedPlaces && form.start_time && (
-                        <div className={`form-text ${timeBlocked ? 'text-danger' : ''}`}>
+                      {timeBlocked && (
+                        <div className="alert alert-danger py-2 mt-2 mb-0">
+                          {t('bookingHeld', { count: selectedPlaces.remaining, people: peopleWord })}
+                        </div>
+                      )}
+                      {selectedPlaces && form.start_time && !timeBlocked && (
+                        <div className="form-text">
                           {t('bookingPlacesLeft', {
                             count: selectedPlaces.remaining,
                             capacity: selectedPlaces.capacity || selectedResource?.capacity,
@@ -512,7 +498,6 @@ function Bookings() {
                           })}
                         </div>
                       )}
-                      {!openTimes.length && <div className="form-text text-danger">{t('noTimesLeft')}</div>}
                       {eventVenue && <div className="form-text">{t('leaveHourBetween')}</div>}
                     </div>
                     <div className="col-md-6">
@@ -674,7 +659,7 @@ function Bookings() {
                 </div>
                 <div className="modal-footer">
                   <button type="button" className="btn btn-outline-secondary" onClick={() => setShowModal(false)}>{t('Cancel')}</button>
-                  <button type="submit" className="btn btn-primary" disabled={timeBlocked || !openTimes.length}>{t('saveBooking')}</button>
+                  <button type="submit" className="btn btn-primary" disabled={timeBlocked}>{t('saveBooking')}</button>
                 </div>
               </form>
             </div>
