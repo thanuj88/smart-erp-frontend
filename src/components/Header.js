@@ -12,11 +12,16 @@ import UserMenu from './UserMenu';
 
 const Header = () => {
   const { t } = useTranslation();
-  const { getHomePath, isAdmin, isSuperAdmin, isTeller, canViewDashboard, hasPermission } = useAuth();
+  const { getHomePath, isAdmin, isSuperAdmin, isTeller, canViewDashboard, hasPermission, hasModule } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const showStoreTabs = isAdmin && !isSuperAdmin && !location.pathname.startsWith('/platform');
-  const showPos = hasPermission(PERMISSIONS.SALES_CREATE) || isTeller;
+  const showPos =
+    (hasPermission(PERMISSIONS.SALES_CREATE) || isTeller) &&
+    (hasModule('retailPos') || hasModule('sessions'));
+  const showStoreTabs =
+    !isSuperAdmin &&
+    !location.pathname.startsWith('/platform') &&
+    (isAdmin || showPos);
   const { sidebarCollapsed, toggleSidebar } = useLayout();
   const businessName = useBusinessName();
   const { requestNavigation } = usePosSaleGuard();
@@ -96,7 +101,7 @@ const Header = () => {
 
       {showStoreTabs && (
         <nav className="top-navbar-tabs" aria-label={t('sidebarPrimary') || 'Primary'}>
-          {canViewDashboard && (
+          {isAdmin && canViewDashboard && (
             <Link
               to="/"
               className={`top-navbar-tab${location.pathname === '/' ? ' active' : ''}`}

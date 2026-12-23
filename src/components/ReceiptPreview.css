@@ -292,7 +292,7 @@
     padding: 0 !important;
   }
 
-  body > *:not(.receipt-print-root) {
+  body > *:not(.receipt-print-root):not(#checkin-print-root) {
     display: none !important;
   }
 

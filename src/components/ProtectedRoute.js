@@ -2,8 +2,8 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 
-const ProtectedRoute = ({ children, requireAdmin = false, requirePermission = null }) => {
-  const { user, loading, hasPermission, isAdmin, isSuperAdmin, getHomePath } = useAuth();
+const ProtectedRoute = ({ children, requireAdmin = false, requirePermission = null, requireModule = null }) => {
+  const { user, loading, hasPermission, hasModule, isAdmin, isSuperAdmin, getHomePath } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -19,7 +19,7 @@ const ProtectedRoute = ({ children, requireAdmin = false, requirePermission = nu
     return <Navigate to="/login" replace />;
   }
 
-  const storePaths = ['/', '/sell', '/inventory', '/categories', '/promotions', '/sales-report', '/discounts', '/refunds', '/users', '/customers', '/settings', '/installment-plans', '/installment-payments'];
+  const storePaths = ['/', '/sell', '/inventory', '/categories', '/promotions', '/resources', '/packages', '/bookings', '/sales-report', '/discounts', '/refunds', '/users', '/customers', '/settings', '/installment-plans', '/installment-payments'];
   if (isSuperAdmin && storePaths.includes(location.pathname) && !requirePermission) {
     return <Navigate to="/platform" replace />;
   }
@@ -31,6 +31,13 @@ const ProtectedRoute = ({ children, requireAdmin = false, requirePermission = nu
     }
   } else if (requireAdmin && !isAdmin) {
     return <Navigate to={getHomePath()} replace />;
+  }
+
+  if (requireModule) {
+    const keys = Array.isArray(requireModule) ? requireModule : [requireModule];
+    if (!keys.some((key) => hasModule(key))) {
+      return <Navigate to={isSuperAdmin ? '/platform' : getHomePath()} replace />;
+    }
   }
 
   return children;

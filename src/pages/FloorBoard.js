@@ -1,0 +1,524 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import PageHeader from '../components/PageHeader';
+import AdminAlerts from '../components/AdminAlerts';
+import AdminLoading from '../components/AdminLoading';
+import CheckinPrintLayer from '../components/CheckinPrintLayer';
+import ReceiptPrintLayer from '../components/ReceiptPrintLayer';
+import SessionCheckoutModal from '../components/SessionCheckoutModal';
+import { useAuth } from '../contexts/AuthContext';
+import { useConfirm } from '../contexts/ConfirmContext';
+import { useBusinessName, useTenantSettings } from '../contexts/TenantSettingsContext';
+import { bookingService, itemService, packageService, promotionService, resourceService } from '../services';
+import { localDate, toOffsetIso } from '../utils/bookingTime';
+import { cancelChargeRequired, cancelGraceMinutes } from '../utils/cancelGrace';
+import { checkinPrintJob } from '../utils/checkinTicket';
+import { checkoutLines } from '../utils/sessionBill';
+import { applyPackagePrice } from '../utils/promotions';
+
+const OPEN = new Set(['reserved', 'checked_in']);
+
+function clockLeft(endsAt, now) {
+  const ms = Date.parse(endsAt) - now;
+  if (!Number.isFinite(ms)) return { overdue: false, label: '--:--' };
+  const total = Math.abs(Math.floor(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return {
+    overdue: ms <= 0,
+    label: `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`,
+  };
+}
+
+function sessionCode(booking) {
+  return booking.checkin_code || String(booking.id).slice(-4);
+}
+
+function cartFromAddOns(addOns) {
+  return Object.fromEntries((addOns || []).map((line) => [String(line.item_id), Number(line.quantity) || 0]));
+}
+
+function FloorBoard() {
+  const { t } = useTranslation();
+  const { term, hasModule } = useAuth();
+  const { confirm } = useConfirm();
+  const { formatMoney, settings } = useTenantSettings();
+  const storeName = useBusinessName();
+  const sellStock = hasModule('inventory');
+  const peopleWord = term('people').toLowerCase();
+  const [resources, setResources] = useState([]);
+  const [packages, setPackages] = useState([]);
+  const [rows, setRows] = useState([]);
+  const [items, setItems] = useState([]);
+  const [carts, setCarts] = useState({});
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const [now, setNow] = useState(() => Date.now());
+  const [checkInFor, setCheckInFor] = useState(null);
+  const [addOnsFor, setAddOnsFor] = useState(null);
+  const [checkoutFor, setCheckoutFor] = useState(null);
+  const [cancelChargeFor, setCancelChargeFor] = useState(null);
+  const [promotions, setPromotions] = useState([]);
+  const [printJob, setPrintJob] = useState(null);
+  const [receiptJob, setReceiptJob] = useState(null);
+
+  const printCheckin = (booking) => {
+    const job = checkinPrintJob(booking, {
+      store: storeName,
+      label: t('checkinTicket'),
+      guestFallback: t('walkIn'),
+    });
+    if (job) setPrintJob(job);
+  };
+
+  const load = useCallback(async () => {
+    try {
+      const [resourceRows, packageRows, bookings] = await Promise.all([
+        resourceService.list(),
+        packageService.list(),
+        bookingService.list(localDate()),
+      ]);
+      setResources(resourceRows);
+      setPackages(packageRows.filter((pkg) => pkg.is_active !== false));
+      const openRows = bookings.filter((booking) => OPEN.has(booking.status));
+      setRows(openRows);
+      setCarts((prev) => {
+        const next = { ...prev };
+        openRows.forEach((booking) => {
+          if (next[booking.id] == null) next[booking.id] = cartFromAddOns(booking.add_ons);
+        });
+        return next;
+      });
+      if (sellStock) {
+        const [stock, promoRows] = await Promise.all([
+          itemService.getAvailable().catch(() => []),
+          promotionService.getActive().catch(() => []),
+        ]);
+        setItems(stock);
+        setPromotions(promoRows || []);
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || t('sessionsLoadFailed'));
+    } finally {
+      setReady(true);
+    }
+  }, [sellStock, t]);
+
+  useEffect(() => {
+    load();
+    const refresh = setInterval(load, 20000);
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      clearInterval(refresh);
+      clearInterval(tick);
+    };
+  }, [load]);
+
+  const act = async (id, work) => {
+    setBusyId(id);
+    setError('');
+    setSuccess('');
+    try {
+      const result = await work();
+      await load();
+      return result;
+    } catch (err) {
+      setError(err.response?.data?.error || t('bookingSaveFailed'));
+      return null;
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const openCheckout = async (booking) => {
+    setBusyId(booking.id);
+    setError('');
+    setSuccess('');
+    try {
+      const fresh = await bookingService.get(booking.id);
+      setCheckoutFor(fresh);
+    } catch (err) {
+      setError(err.response?.data?.error || t('bookingSaveFailed'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const openCancelCharge = async (booking) => {
+    const fresh = await bookingService.get(booking.id);
+    setCancelChargeFor(fresh);
+  };
+
+  const cancelPlaying = async (booking) => {
+    const grace = cancelGraceMinutes(settings);
+    const charge = cancelChargeRequired(booking, settings, now);
+    const ok = await confirm({
+      title: t('cancelPlayingTitle'),
+      message: charge
+        ? t('cancelPlayingCharge', { minutes: grace, amount: formatMoney(booking.charge_preview) })
+        : t('cancelPlayingFree', { minutes: grace }),
+      confirmLabel: t('cancelPlayingConfirm'),
+      cancelLabel: t('Cancel'),
+      variant: 'danger',
+    });
+    if (!ok) return;
+    if (!charge) {
+      setBusyId(booking.id);
+      setError('');
+      setSuccess('');
+      try {
+        await bookingService.cancel(booking.id);
+        setSuccess(t('sessionCancelled'));
+        await load();
+        return;
+      } catch (err) {
+        if (err.response?.data?.code !== 'CANCEL_PAYMENT_REQUIRED') {
+          setError(err.response?.data?.error || t('bookingSaveFailed'));
+          return;
+        }
+      } finally {
+        setBusyId('');
+      }
+    }
+    setBusyId(booking.id);
+    setError('');
+    setSuccess('');
+    try {
+      await openCancelCharge(booking);
+    } catch (err) {
+      setError(err.response?.data?.error || t('bookingSaveFailed'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const lanes = useMemo(() => resources.map((resource) => {
+    const here = rows.filter((booking) => String(booking.resource_id) === String(resource.id));
+    const playing = here.filter((booking) => booking.status === 'checked_in');
+    const arriving = here.filter((booking) => booking.status === 'reserved');
+    const inside = playing.reduce((sum, booking) => sum + (Number(booking.people) || 0), 0);
+    return { resource, playing, arriving, inside };
+  }), [resources, rows]);
+
+  if (!ready) return <AdminLoading />;
+
+  return (
+    <div className="page-content floor-board">
+      <PageHeader
+        title={t('checkInBoard')}
+        subtitle={t('checkInSubtitle')}
+      />
+      <AdminAlerts success={success} error={error} onClearSuccess={() => setSuccess('')} onClearError={() => setError('')} />
+
+      {lanes.length === 0 && <p className="text-muted">{t('noCheckInResources')}</p>}
+      {lanes.map(({ resource, playing, arriving, inside }) => (
+        <section key={resource.id} className="floor-lane" aria-label={resource.name}>
+          <header className="floor-lane-head">
+            <div>
+              <h2>{resource.name}</h2>
+              <p>
+                <i className="bi bi-people me-1" aria-hidden="true" />
+                {t('childrenInside', {
+                  count: inside,
+                  capacity: resource.capacity || inside,
+                  people: peopleWord,
+                })}
+              </p>
+            </div>
+            <div className="d-flex gap-2">
+              <button type="button" className="btn btn-success" onClick={() => setCheckInFor(resource)}>
+                <i className="bi bi-person-plus me-1" aria-hidden="true" />
+                {t('checkIn')}
+              </button>
+            </div>
+          </header>
+          <div className="floor-cards">
+            {playing.map((booking) => {
+              const clock = clockLeft(booking.planned_ends_at, now);
+              const minutes = booking.extension_minutes || 30;
+              return (
+                <article key={booking.id} className={`session-card${clock.overdue ? ' is-overdue' : ''}`}>
+                  <div className="session-card-top">
+                    <span className="session-code-label">{t('checkinTicket')}</span>
+                    <span className="session-pill">{clock.overdue ? t('overdue') : t('playing')}</span>
+                  </div>
+                  <div className="session-card-highlights">
+                    <span className="session-code">{sessionCode(booking)}</span>
+                    <div className={`session-clock${clock.overdue ? ' is-overdue' : ''}`}>{clock.label}</div>
+                  </div>
+                  <strong className="session-guest">{booking.customer_name || t('walkIn')}</strong>
+                  <p className="session-meta">{booking.package_name} · {formatMoney(booking.charge_preview)}</p>
+                  {(booking.add_ons || []).length > 0 && (
+                    <ul className="session-addons">
+                      {booking.add_ons.map((line) => (
+                        <li key={line.item_id}>
+                          <span>{line.name} × {line.quantity}</span>
+                          <span>{formatMoney((Number(line.unit_price) || 0) * (Number(line.quantity) || 0))}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="session-actions">
+                    <button type="button" className="btn btn-outline-success btn-sm" disabled={busyId === booking.id} onClick={() => act(booking.id, () => bookingService.extend(booking.id))}>
+                      +{minutes} {t('minutesShort')}
+                    </button>
+                    {sellStock && (
+                      <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setAddOnsFor(booking)}>
+                        {t('addOns')}
+                      </button>
+                    )}
+                    <button type="button" className="btn btn-success btn-sm" disabled={busyId === booking.id} onClick={() => openCheckout(booking)}>
+                      {t('checkOut')}
+                    </button>
+                    <button type="button" className="btn btn-link btn-sm text-danger" disabled={busyId === booking.id} onClick={() => cancelPlaying(booking)}>
+                      {t('Cancel')}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+            {arriving.map((booking) => (
+              <article key={booking.id} className="session-card is-arriving">
+                <div className="session-card-top">
+                  <span className="session-code-label">{t('checkinTicket')}</span>
+                  <span className="session-pill is-muted">{t('arriving')}</span>
+                </div>
+                <div className="session-card-highlights">
+                  <span className="session-code">{sessionCode(booking)}</span>
+                </div>
+                <strong className="session-guest">{booking.customer_name || t('walkIn')}</strong>
+                <p className="session-meta">{booking.package_name} · {booking.people} {peopleWord}</p>
+                <button type="button" className="btn btn-success" disabled={busyId === booking.id} onClick={() => act(booking.id, async () => {
+                  const checked = await bookingService.checkIn(booking.id, toOffsetIso(new Date()));
+                  printCheckin(checked);
+                  setSuccess(t('walkInStarted', { code: checked.checkin_code || '' }));
+                  return checked;
+                })}>
+                  {t('checkIn')}
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      ))}
+
+      {checkInFor && (
+        <CheckInModal
+          resource={checkInFor}
+          packages={packages.filter((pkg) => !(pkg.resource_ids || []).length || (pkg.resource_ids || []).map(String).includes(String(checkInFor.id)))}
+          promotions={promotions}
+          formatMoney={formatMoney}
+          onClose={() => setCheckInFor(null)}
+          onSaved={async (booking) => {
+            setCheckInFor(null);
+            setSuccess(t('walkInStarted', { code: booking.checkin_code || '' }));
+            printCheckin(booking);
+            await load();
+          }}
+          onError={setError}
+        />
+      )}
+
+      {addOnsFor && (
+        <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <div className="modal-dialog">
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title">{t('addOns')}</h5>
+                <button type="button" className="btn-close" onClick={() => setAddOnsFor(null)} aria-label="Close" />
+              </div>
+              <div className="modal-body d-flex flex-wrap gap-2">
+                {items.length === 0 && <p className="text-muted mb-0">{t('sidePosNeedsStock')}</p>}
+                {items.slice(0, 24).map((item) => {
+                  const count = carts[addOnsFor.id]?.[item.id] || 0;
+                  return (
+                    <button
+                      type="button"
+                      key={item.id}
+                      className={`btn btn-sm ${count ? 'btn-primary' : 'btn-outline-secondary'}`}
+                      onClick={() => setCarts((prev) => ({
+                        ...prev,
+                        [addOnsFor.id]: { ...(prev[addOnsFor.id] || {}), [item.id]: count + 1 },
+                      }))}
+                    >
+                      {item.name}{count ? ` × ${count}` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={async () => {
+                    try {
+                      await bookingService.saveAddOns(addOnsFor.id, { lines: checkoutLines(carts[addOnsFor.id] || {}) });
+                      setAddOnsFor(null);
+                      await load();
+                    } catch (err) {
+                      setError(err.response?.data?.error || t('bookingSaveFailed'));
+                    }
+                  }}
+                >
+                  {t('save')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {checkoutFor && (
+        <SessionCheckoutModal
+          booking={checkoutFor}
+          cart={carts[checkoutFor.id] || {}}
+          items={items}
+          promotions={promotions}
+          sellStock={sellStock}
+          onCartChange={(next) => setCarts((prev) => ({ ...prev, [checkoutFor.id]: next }))}
+          onClose={async () => {
+            if (sellStock) {
+              try {
+                await bookingService.saveAddOns(checkoutFor.id, { lines: checkoutLines(carts[checkoutFor.id] || {}) });
+                await load();
+              } catch (err) {
+                setError(err.response?.data?.error || t('bookingSaveFailed'));
+              }
+            }
+            setCheckoutFor(null);
+          }}
+          onPaid={async (result, receipt) => {
+            setCheckoutFor(null);
+            setCarts((prev) => ({ ...prev, [checkoutFor.id]: {} }));
+            setSuccess(t('sessionCheckedOut', { order: result.order_number, total: formatMoney(result.sale?.total ?? checkoutFor.charge_preview) }));
+            setReceiptJob(receipt);
+            await load();
+          }}
+        />
+      )}
+
+      {cancelChargeFor && (
+        <SessionCheckoutModal
+          booking={cancelChargeFor}
+          cart={carts[cancelChargeFor.id] || {}}
+          items={items}
+          promotions={promotions}
+          sellStock={sellStock}
+          settle={(id, payload) => bookingService.cancel(id, payload)}
+          onCartChange={(next) => setCarts((prev) => ({ ...prev, [cancelChargeFor.id]: next }))}
+          onClose={async () => {
+            if (sellStock) {
+              try {
+                await bookingService.saveAddOns(cancelChargeFor.id, { lines: checkoutLines(carts[cancelChargeFor.id] || {}) });
+                await load();
+              } catch (err) {
+                setError(err.response?.data?.error || t('bookingSaveFailed'));
+              }
+            }
+            setCancelChargeFor(null);
+          }}
+          onPaid={async (result, receipt) => {
+            setCancelChargeFor(null);
+            setCarts((prev) => ({ ...prev, [cancelChargeFor.id]: {} }));
+            setSuccess(t('sessionCancelledCharged', { order: result.order_number, total: formatMoney(result.sale?.total ?? cancelChargeFor.charge_preview) }));
+            setReceiptJob(receipt);
+            await load();
+          }}
+        />
+      )}
+
+      <CheckinPrintLayer job={printJob} onDone={() => setPrintJob(null)} />
+      <ReceiptPrintLayer job={receiptJob} onDone={() => setReceiptJob(null)} />
+    </div>
+  );
+}
+
+function CheckInModal({ resource, packages, promotions, formatMoney, onClose, onSaved, onError }) {
+  const { t } = useTranslation();
+  const [packageId, setPackageId] = useState(packages[0] ? String(packages[0].id) : '');
+  const [people, setPeople] = useState('1');
+  const [guestName, setGuestName] = useState('');
+  const [answers, setAnswers] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const selected = packages.find((pkg) => String(pkg.id) === packageId);
+  const questions = selected?.questions || [];
+
+  const save = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setFormError('');
+    try {
+      const booking = await bookingService.create({
+        resource_id: resource.id,
+        package_id: packageId,
+        people: Number(people),
+        customer_name: guestName.trim() || null,
+        answers,
+        starts_at: toOffsetIso(new Date()),
+        walk_in: true,
+      });
+      await onSaved(booking);
+    } catch (err) {
+      const message = err.response?.data?.error || t('bookingSaveFailed');
+      setFormError(message);
+      onError(message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+      <div className="modal-dialog">
+        <form className="modal-content" onSubmit={save}>
+          <div className="modal-header">
+            <h5 className="modal-title">{t('checkIn')} · {resource.name}</h5>
+            <button type="button" className="btn-close" onClick={onClose} aria-label="Close" />
+          </div>
+          <div className="modal-body">
+            {formError && <div className="alert alert-danger py-2">{formError}</div>}
+            {!packages.length && <p className="text-muted">{t('noPackages')}</p>}
+            <label className="form-label" htmlFor="floor-package">{t('package')}</label>
+            <select id="floor-package" className="form-select mb-3" value={packageId} onChange={(e) => { setPackageId(e.target.value); setAnswers({}); }} required>
+              {packages.map((pkg) => {
+                const priced = applyPackagePrice(pkg.base_price, pkg.id, promotions);
+                const priceLabel = priced.promotion
+                  ? `${formatMoney(priced.price)} (${Number(priced.promotion.percent)}% off)`
+                  : formatMoney(pkg.base_price);
+                return <option key={pkg.id} value={pkg.id}>{pkg.name} · {priceLabel}</option>;
+              })}
+            </select>
+            {selected?.book_whole && <p className="small text-muted">{t('bookWholeHelp')}</p>}
+            <label className="form-label" htmlFor="floor-people">{t('people')}</label>
+            <input id="floor-people" type="number" min="1" className="form-control mb-3" value={people} onChange={(e) => setPeople(e.target.value)} required />
+            <label className="form-label" htmlFor="floor-guest">{t('guestName')}</label>
+            <input id="floor-guest" className="form-control mb-3" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+            {questions.map((question) => (
+              <div key={question.id}>
+                <label className="form-label" htmlFor={`floor-q-${question.id}`}>{question.label}{question.required ? ' *' : ''}</label>
+                <input
+                  id={`floor-q-${question.id}`}
+                  type={question.type === 'number' ? 'number' : 'text'}
+                  min={question.type === 'number' ? '0' : undefined}
+                  className="form-control mb-3"
+                  value={answers[question.id] || ''}
+                  required={question.required}
+                  onChange={(e) => setAnswers((prev) => ({ ...prev, [question.id]: e.target.value }))}
+                />
+              </div>
+            ))}
+          </div>
+          <div className="modal-footer">
+            <button type="button" className="btn btn-outline-secondary" onClick={onClose}>{t('Cancel')}</button>
+            <button type="submit" className="btn btn-success" disabled={saving || !packageId}>{t('checkIn')}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export default FloorBoard;

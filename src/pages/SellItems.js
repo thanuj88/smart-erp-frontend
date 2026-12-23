@@ -90,7 +90,8 @@ const formatTimer = (seconds) => {
 function SellItems() {
   const { t } = useTranslation();
   const { formatMoney, currency, settings } = useCurrency();
-  const { user } = useAuth();
+  const { user, hasModule } = useAuth();
+  const installmentsOn = hasModule('installments');
   const { confirm } = useConfirm();
   const { setSaleGuard } = usePosSaleGuard();
 
@@ -453,7 +454,7 @@ function SellItems() {
         const [categoriesData, itemsData, settingsData, promotionsData] = await Promise.all([
           categoryService.getAll(),
           itemService.getAvailable(),
-          installmentSettingsService.getAll(),
+          installmentsOn ? installmentSettingsService.getAll().catch(() => []) : Promise.resolve([]),
           promotionService.getActive().catch(() => []),
         ]);
         setCategories(categoriesData);
@@ -468,12 +469,17 @@ function SellItems() {
         });
         setInterestRates(rates);
       } else if (mode === 'payment') {
-        const [plansData, paymentsData] = await Promise.all([
-          installmentPlanService.getActive(),
-          installmentPaymentService.getPending(),
-        ]);
-        setInstallmentPlans(plansData);
-        setPendingPayments(paymentsData);
+        if (!installmentsOn) {
+          setInstallmentPlans([]);
+          setPendingPayments([]);
+        } else {
+          const [plansData, paymentsData] = await Promise.all([
+            installmentPlanService.getActive(),
+            installmentPaymentService.getPending(),
+          ]);
+          setInstallmentPlans(plansData);
+          setPendingPayments(paymentsData);
+        }
       }
     } catch (err) {
       setError(t('posFailedToLoad'));
@@ -481,7 +487,7 @@ function SellItems() {
     } finally {
       setLoading(false);
     }
-  }, [mode, t]);
+  }, [mode, t, installmentsOn]);
 
   useEffect(() => {
     loadData();
@@ -1988,19 +1994,23 @@ function SellItems() {
         <button type="button" className={`pos-mode-btn${mode === 'cash' ? ' active' : ''}`} onClick={() => setMode('cash')}>
           💰 {t('cashSale')}
         </button>
-        <button
-          type="button"
-          className={`pos-mode-btn${mode === 'installment' ? ' active' : ''}`}
-          onClick={() => {
-            setMode('installment');
-            setShowInstallmentModal(false);
-          }}
-        >
-          📋 {t('installmentSale')}
-        </button>
-        <button type="button" className={`pos-mode-btn${mode === 'payment' ? ' active' : ''}`} onClick={() => setMode('payment')}>
-          💳 {t('posInstallmentPayment')}
-        </button>
+        {installmentsOn && (
+          <button
+            type="button"
+            className={`pos-mode-btn${mode === 'installment' ? ' active' : ''}`}
+            onClick={() => {
+              setMode('installment');
+              setShowInstallmentModal(false);
+            }}
+          >
+            📋 {t('installmentSale')}
+          </button>
+        )}
+        {installmentsOn && (
+          <button type="button" className={`pos-mode-btn${mode === 'payment' ? ' active' : ''}`} onClick={() => setMode('payment')}>
+            💳 {t('posInstallmentPayment')}
+          </button>
+        )}
         <button type="button" className={`pos-mode-btn${mode === 'return' ? ' active' : ''}`} onClick={() => setMode('return')}>
           ↩️ {t('Return')}
         </button>

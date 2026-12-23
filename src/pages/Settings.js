@@ -24,7 +24,7 @@ const TABS = [
 
 const Settings = () => {
   const { t } = useTranslation();
-  const { refreshUser } = useAuth();
+  const { refreshUser, hasModule, user } = useAuth();
   const { settings, reloadSettings, setSettings } = useTenantSettings();
   const logoInputRef = useRef(null);
   const [activeTab, setActiveTab] = useState('store');
@@ -37,6 +37,7 @@ const Settings = () => {
     discountLimits: emptyDiscountLimitForm(),
     refundWindowDays: '30',
     cashRefundApprovalThreshold: '0',
+    cancelGraceMinutes: '10',
     receipt: { ...DEFAULT_RECEIPT },
   });
   const [removeReceiptLogo, setRemoveReceiptLogo] = useState(false);
@@ -86,6 +87,7 @@ const Settings = () => {
       },
       refundWindowDays: String(settings.refundWindowDays ?? 30),
       cashRefundApprovalThreshold: String(settings.cashRefundApprovalThreshold ?? 0),
+      cancelGraceMinutes: String(settings.cancelGraceMinutes ?? 10),
       receipt: mergeReceipt(settings.receipt, settings.receiptFooter),
     });
     setRemoveReceiptLogo(false);
@@ -182,6 +184,7 @@ const Settings = () => {
         ),
         refundWindowDays: Math.min(3650, Math.max(0, parseInt(formData.refundWindowDays, 10) || 0)),
         cashRefundApprovalThreshold: Math.max(0, parseFloat(formData.cashRefundApprovalThreshold) || 0),
+        cancelGraceMinutes: Math.min(1440, Math.max(0, parseInt(formData.cancelGraceMinutes, 10) || 0)),
         receiptFooter: formData.receipt.footer,
         receipt: receiptPayload,
         removeReceiptLogo,
@@ -249,6 +252,29 @@ const Settings = () => {
                     onChange={handleChange}
                   />
                 </div>
+                {user?.businessType === 'booking' && (
+                  <div className="col-12">
+                    <label className="form-check">
+                      <input
+                        type="checkbox"
+                        className="form-check-input"
+                        checked={hasModule('inventory')}
+                        onChange={async (event) => {
+                          setError('');
+                          try {
+                            await settingsService.updateModules(event.target.checked ? ['inventory'] : []);
+                            await refreshUser();
+                            setSuccess(event.target.checked ? t('stockItemsOn') : t('stockItemsOff'));
+                          } catch (err) {
+                            setError(err.response?.data?.error || t('settingsSaveFailed'));
+                          }
+                        }}
+                      />
+                      <span className="form-check-label">{t('sellStockItems')}</span>
+                    </label>
+                    <div className="form-text">{t('sellStockItemsHelp')}</div>
+                  </div>
+                )}
                 <div className="col-md-6">
                   <label htmlFor="settings-country" className="form-label fw-semibold">
                     {t('country')}
@@ -281,6 +307,25 @@ const Settings = () => {
                     min="0"
                   />
                 </div>
+                {user?.businessType === 'booking' && (
+                  <div className="col-md-6">
+                    <label htmlFor="settings-cancel-grace" className="form-label fw-semibold">
+                      {t('cancelGraceMinutes')}
+                    </label>
+                    <input
+                      id="settings-cancel-grace"
+                      type="number"
+                      name="cancelGraceMinutes"
+                      className="form-control"
+                      value={formData.cancelGraceMinutes}
+                      onChange={handleChange}
+                      min="0"
+                      max="1440"
+                      step="1"
+                    />
+                    <div className="form-text">{t('cancelGraceMinutesHelp')}</div>
+                  </div>
+                )}
               </div>
             )}
 

@@ -1,18 +1,20 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { saleService, itemService, installmentPaymentService, settingsService, PERMISSIONS } from '../services';
+import { saleService, itemService, installmentPaymentService, settingsService, bookingService, PERMISSIONS } from '../services';
 import { useTranslation } from 'react-i18next';
 import SalesPurchaseChart from '../components/SalesPurchaseChart';
 import CategoryMixDonut from '../components/CategoryMixDonut';
 import OverduePlansCard from '../components/OverduePlansCard';
 import StockListCard from '../components/StockListCard';
 import DashboardEditor from '../components/DashboardEditor';
+import VenueSetupChecklist from '../components/VenueSetupChecklist';
 import { useTenantSettings } from '../contexts/TenantSettingsContext';
 import {
   DEAD_STOCK_DAYS,
   isDashboardWidgetVisible,
   resolveDashboardWidgets,
 } from '../config/dashboardWidgets';
+import { localDate } from '../utils/bookingTime';
 
 const localDay = (value) => {
   if (!value) return '';
@@ -81,7 +83,7 @@ const groupOverduePlans = (payments) => {
 const toStockRows = (items, mapItem) => items.slice(0, 6).map(mapItem);
 
 const Dashboard = () => {
-  const { isAdmin, user, hasPermission } = useAuth();
+  const { isAdmin, user, hasPermission, hasModule } = useAuth();
   const { formatMoney, settings, setSettings } = useTenantSettings();
   const { t } = useTranslation();
   const [dailySummary, setDailySummary] = useState(null);
@@ -101,13 +103,15 @@ const Dashboard = () => {
   const [trendData, setTrendData] = useState([]);
   const [editing, setEditing] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
+  const [sessionStats, setSessionStats] = useState({ today: 0, active: 0, overdue: 0 });
 
   const widgets = useMemo(
     () => resolveDashboardWidgets(settings?.dashboardWidgets),
     [settings?.dashboardWidgets]
   );
   const canSeeSales = isAdmin || hasPermission(PERMISSIONS.REPORTS_VIEW);
-  const show = (id) => isDashboardWidgetVisible(id, widgets, { isAdmin, canSeeSales });
+  const show = (id) => isDashboardWidgetVisible(id, widgets, { isAdmin, canSeeSales, hasModule });
+  const moduleKey = Array.isArray(user?.modules) ? user.modules.join('|') : 'retail';
 
   const loadTopProducts = useCallback(async () => {
     try {
@@ -135,7 +139,7 @@ const Dashboard = () => {
   const loadData = useCallback(async () => {
     try {
       if (!canSeeSales) {
-        const items = await itemService.getAll().catch(() => []);
+        const items = hasModule('inventory') ? await itemService.getAll().catch(() => []) : [];
         setDailySummary(null);
         setTodaySales([]);
         setOverduePayments([]);
@@ -143,24 +147,31 @@ const Dashboard = () => {
         setInventoryItems(items || []);
         return;
       }
-      const [daily, today, overdue, items, recent] = await Promise.all([
+      const [daily, today, overdue, items, recent, sessions] = await Promise.all([
         saleService.getDailySummary(),
         saleService.getToday().catch(() => []),
-        installmentPaymentService.getOverdue().catch(() => []),
-        itemService.getAll().catch(() => []),
+        hasModule('installments') ? installmentPaymentService.getOverdue().catch(() => []) : Promise.resolve([]),
+        hasModule('inventory') ? itemService.getAll().catch(() => []) : Promise.resolve([]),
         saleService.getRecent(DEAD_STOCK_DAYS).catch(() => []),
+        hasModule('sessions') ? bookingService.list(localDate()).catch(() => []) : Promise.resolve([]),
       ]);
       setDailySummary(daily);
       setTodaySales(today || []);
       setOverduePayments(overdue || []);
       setInventoryItems(items || []);
       setRecentSales(recent || []);
+      const open = (sessions || []).filter((booking) => booking.status !== 'cancelled' && booking.status !== 'no_show');
+      setSessionStats({
+        today: open.length,
+        active: open.filter((booking) => booking.status === 'checked_in').length,
+        overdue: open.filter((booking) => booking.badge === 'overdue').length,
+      });
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
       setLoading(false);
     }
-  }, [canSeeSales]);
+  }, [canSeeSales, moduleKey]);
 
   useEffect(() => {
     loadData();
@@ -291,6 +302,30 @@ const Dashboard = () => {
       variant: 'metric-teal',
       icon: 'bi-piggy-bank',
     },
+    show('todaysBookings') && {
+      id: 'todaysBookings',
+      label: t('widgetTodaysBookings'),
+      value: sessionStats.today,
+      sub: t('subBookingsToday'),
+      variant: 'metric-blue',
+      icon: 'bi-calendar-week',
+    },
+    show('activeSessions') && {
+      id: 'activeSessions',
+      label: t('widgetActiveSessions'),
+      value: sessionStats.active,
+      sub: t('subCheckedIn'),
+      variant: 'metric-teal',
+      icon: 'bi-stopwatch',
+    },
+    show('overdueSessions') && {
+      id: 'overdueSessions',
+      label: t('widgetOverdueSessions'),
+      value: sessionStats.overdue,
+      sub: t('subPastPlannedEnd'),
+      variant: 'metric-orange',
+      icon: 'bi-exclamation-circle',
+    },
   ].filter(Boolean);
 
   const showMixRow = show('categoryMix') || show('overduePlans');
@@ -328,6 +363,8 @@ const Dashboard = () => {
         </div>
       </div>
 
+      {isAdmin && hasModule('bookings') && <VenueSetupChecklist />}
+
       {editing && isAdmin && (
         <DashboardEditor
           widgets={widgets}
@@ -335,6 +372,7 @@ const Dashboard = () => {
           onClose={() => setEditing(false)}
           saving={savingLayout}
           isAdmin={isAdmin}
+          hasModule={hasModule}
         />
       )}
 

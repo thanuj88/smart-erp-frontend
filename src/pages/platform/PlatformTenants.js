@@ -2,11 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { platformService } from '../../services';
 import PaginationBar from '../../components/PaginationBar';
 import { usePagination } from '../../hooks/usePagination';
+import { useConfirm } from '../../contexts/ConfirmContext';
+import BusinessTypePicker from '../../components/BusinessTypePicker';
+import { VENUE_TYPES } from '../../config/venueTypes';
 
 const emptyForm = () => ({
   name: '',
   slug: '',
   planCode: 'trial',
+  businessType: 'retail',
+  venueType: '',
+  sellStock: false,
   adminEmail: '',
   adminPassword: '',
   adminFullName: '',
@@ -20,6 +26,7 @@ const PlatformTenants = () => {
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(emptyForm());
+  const { confirm } = useConfirm();
 
   const load = async () => {
     const [t, p] = await Promise.all([platformService.listTenants(), platformService.listPlans()]);
@@ -57,7 +64,16 @@ const PlatformTenants = () => {
     e.preventDefault();
     setError('');
     try {
-      await platformService.createTenant(form);
+      const { sellStock, venueType, ...fields } = form;
+      if (fields.businessType === 'booking' && !venueType) {
+        setError('Choose the kind of venue.');
+        return;
+      }
+      await platformService.createTenant({
+        ...fields,
+        venueType: fields.businessType === 'booking' ? venueType : undefined,
+        enabledModules: fields.businessType === 'booking' && sellStock ? ['inventory'] : [],
+      });
       closeModal();
       await load();
       setMessage('Tenant created.');
@@ -72,6 +88,34 @@ const PlatformTenants = () => {
       await load();
       setMessage('Plan updated.');
     } catch (err) {
+      setError(err.response?.data?.error || 'Update failed');
+    }
+  };
+
+  const changeType = async (tenant, businessType, sellStock, venueType, confirmed = false) => {
+    const enabledModules = businessType === 'booking' && sellStock ? ['inventory'] : [];
+    try {
+      await platformService.updateBusinessType(tenant.id, {
+        businessType,
+        venueType: businessType === 'booking' ? venueType || null : null,
+        enabledModules,
+        confirm: confirmed,
+      });
+      await load();
+      setMessage('Business type updated.');
+    } catch (err) {
+      if (err.response?.status === 409 && !confirmed) {
+        const count = err.response.data?.saleCount || 0;
+        const ok = await confirm({
+          title: 'Change business type',
+          message: `This shop already has ${count} sale${count === 1 ? '' : 's'}. Changing the type hides screens and their data. Continue?`,
+          confirmLabel: 'Change type',
+          cancelLabel: 'Cancel',
+          variant: 'danger',
+        });
+        if (ok) return changeType(tenant, businessType, sellStock, venueType, true);
+        return;
+      }
       setError(err.response?.data?.error || 'Update failed');
     }
   };
@@ -114,6 +158,8 @@ const PlatformTenants = () => {
               <tr>
                 <th>Name</th>
                 <th>Slug</th>
+                <th>Type</th>
+                <th>Venue</th>
                 <th>Status</th>
                 <th>Plan</th>
                 <th>Users</th>
@@ -125,6 +171,45 @@ const PlatformTenants = () => {
                 <tr key={t.id}>
                   <td className="fw-semibold">{t.name}</td>
                   <td><code>{t.slug}</code></td>
+                  <td>
+                    <select
+                      className="form-select form-select-sm mb-1"
+                      value={t.business_type || 'retail'}
+                      aria-label={`Business type for ${t.name}`}
+                      onChange={(e) => changeType(t, e.target.value, (t.enabled_modules || []).includes('inventory'), '')}
+                    >
+                      <option value="retail">Retail</option>
+                      <option value="booking">Booking</option>
+                    </select>
+                    {(t.business_type || 'retail') === 'booking' && (
+                      <label className="form-check small mb-0">
+                        <input
+                          type="checkbox"
+                          className="form-check-input"
+                          checked={(t.enabled_modules || []).includes('inventory')}
+                          onChange={(e) => changeType(t, 'booking', e.target.checked, t.venue_type || '')}
+                        />
+                        <span className="form-check-label">Stock items</span>
+                      </label>
+                    )}
+                  </td>
+                  <td>
+                    {(t.business_type || 'retail') === 'booking' ? (
+                      <select
+                        className="form-select form-select-sm"
+                        value={t.venue_type || ''}
+                        aria-label={`Venue type for ${t.name}`}
+                        onChange={(e) => changeType(t, 'booking', (t.enabled_modules || []).includes('inventory'), e.target.value)}
+                      >
+                        <option value="">General booking</option>
+                        {VENUE_TYPES.map((venue) => (
+                          <option key={venue.key} value={venue.key}>{venue.label}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="text-muted">-</span>
+                    )}
+                  </td>
                   <td>
                     <span className={`badge ${String(t.status).toLowerCase() === 'active' ? 'bg-success' : 'bg-secondary'}`}>
                       {t.status}
@@ -194,6 +279,27 @@ const PlatformTenants = () => {
                         onChange={(e) => setForm({ ...form, slug: e.target.value })}
                       />
                     </div>
+                    <div className="col-12">
+                      <BusinessTypePicker
+                        idPrefix="tenant"
+                        businessType={form.businessType}
+                        venueType={form.venueType}
+                        onChange={(next) => setForm({ ...form, ...next })}
+                      />
+                    </div>
+                    {form.businessType === 'booking' && (
+                      <div className="col-12">
+                        <label className="form-check">
+                          <input
+                            type="checkbox"
+                            className="form-check-input"
+                            checked={form.sellStock}
+                            onChange={(e) => setForm({ ...form, sellStock: e.target.checked })}
+                          />
+                          <span className="form-check-label">Also sell stock items (drinks, snacks, socks) at the same till</span>
+                        </label>
+                      </div>
+                    )}
                     <div className="col-md-6">
                       <label htmlFor="planCode" className="form-label fw-semibold">Plan</label>
                       <select

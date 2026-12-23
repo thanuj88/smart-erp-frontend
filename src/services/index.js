@@ -100,6 +100,10 @@ export const settingsService = {
     const response = await api.put('/settings', payload);
     return response.data;
   },
+  updateModules: async (enabledModules) => {
+    const response = await api.put('/settings/modules', { enabledModules });
+    return response.data;
+  },
 };
 
 export const platformService = {
@@ -117,6 +121,10 @@ export const platformService = {
   },
   assignTenantPlan: async (tenantId, planCode) => {
     const response = await api.put(`/platform/tenants/${tenantId}/plan`, { planCode });
+    return response.data;
+  },
+  updateBusinessType: async (tenantId, payload) => {
+    const response = await api.patch(`/platform/tenants/${tenantId}/business-type`, payload);
     return response.data;
   },
   listPlans: async () => {
@@ -516,4 +524,39 @@ export const installmentPaymentService = {
     });
     return response.data;
   },
+};
+
+export const resourceService = {
+  list: async () => (await api.get('/resources')).data,
+  create: async (payload) => (await api.post('/resources', payload)).data,
+  update: async (id, payload) => (await api.put(`/resources/${id}`, payload)).data,
+  delete: async (id) => (await api.delete(`/resources/${id}`)).data,
+};
+
+export const packageService = {
+  list: async () => (await api.get('/packages')).data,
+  create: async (payload) => (await api.post('/packages', payload)).data,
+  update: async (id, payload) => (await api.put(`/packages/${id}`, payload)).data,
+  delete: async (id) => (await api.delete(`/packages/${id}`)).data,
+};
+
+export const bookingService = {
+  list: async (date) => {
+    const params = {};
+    if (typeof date === 'string' && date) params.date = date;
+    else if (date && typeof date === 'object') {
+      if (date.from) params.from = date.from;
+      if (date.to) params.to = date.to;
+    }
+    return (await api.get('/bookings', { params })).data;
+  },
+  create: async (payload) => (await api.post('/bookings', payload)).data,
+  get: async (id) => (await api.get(`/bookings/${id}`)).data,
+  checkIn: async (id, startsAt) => (await api.post(`/bookings/${id}/check-in`, { starts_at: startsAt })).data,
+  saveAddOns: async (id, payload) => (await api.post(`/bookings/${id}/add-ons`, payload)).data,
+  extend: async (id) => (await api.post(`/bookings/${id}/extend`)).data,
+  removeExtension: async (id, managerPin) => (await api.post(`/bookings/${id}/extensions/remove`, { managerPin })).data,
+  checkout: async (id, payload) => (await api.post(`/bookings/${id}/checkout`, payload)).data,
+  cancel: async (id, payload) => (await api.post(`/bookings/${id}/cancel`, payload || {})).data,
+  noShow: async (id) => (await api.post(`/bookings/${id}/no-show`)).data,
 };
