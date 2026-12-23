@@ -25,7 +25,8 @@ const OPEN_STATUSES = new Set(['active', 'adjusted']);
 
 const Customers = () => {
   const { t } = useTranslation();
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasModule } = useAuth();
+  const installmentsOn = hasModule('installments');
   const { formatMoney, settings } = useCurrency();
   const countryCode = settings?.countryCode;
   const canManage = hasPermission(PERMISSIONS.USERS_MANAGE);
@@ -155,7 +156,7 @@ const Customers = () => {
     <div className="container-fluid matte-page admin-page table-page">
       <PageHeader
         title={t('customerManagement')}
-        subtitle={t('customersSubtitle')}
+        subtitle={t(installmentsOn ? 'customersSubtitle' : 'customersSubtitlePlain')}
         actions={
           canManage ? (
             <button type="button" onClick={openAddModal} className="btn btn-primary">
@@ -191,7 +192,7 @@ const Customers = () => {
               <i className="bi bi-person-vcard text-muted fs-1 mb-3"></i>
               <h5 className="text-muted">{t('noCustomersFound')}</h5>
               <p className="text-muted mb-0">
-                {searchQuery.trim() ? t('tryAdjustCustomerSearch') : t('addFirstCustomer')}
+                {searchQuery.trim() ? t('tryAdjustCustomerSearch') : t(installmentsOn ? 'addFirstCustomer' : 'addFirstCustomerPlain')}
               </p>
             </div>
           ) : (
@@ -199,12 +200,12 @@ const Customers = () => {
               <table className="table table-hover admin-table mb-0">
                 <thead className="table-light">
                   <tr>
-                    <th className="border-0 order-id-toggle" aria-label={t('expand')}></th>
+                    {installmentsOn && <th className="border-0 order-id-toggle" aria-label={t('expand')}></th>}
                     <th className="border-0 fw-semibold">{t('name')}</th>
                     <th className="border-0 fw-semibold">{t('phone')}</th>
                     <th className="border-0 fw-semibold">{t('idCard')}</th>
                     <th className="border-0 fw-semibold">{t('email')}</th>
-                    <th className="border-0 fw-semibold">{t('openPlans')}</th>
+                    {installmentsOn && <th className="border-0 fw-semibold">{t('openPlans')}</th>}
                     {canManage && <th className="border-0 fw-semibold">{t('actions')}</th>}
                   </tr>
                 </thead>
@@ -215,23 +216,27 @@ const Customers = () => {
                     return (
                       <React.Fragment key={customer.id}>
                         <tr
-                          className={`plan-expand-row${isExpanded ? ' is-expanded' : ''}`}
-                          onClick={() => toggleProfile(customer)}
+                          className={installmentsOn ? `plan-expand-row${isExpanded ? ' is-expanded' : ''}` : undefined}
+                          onClick={installmentsOn ? () => toggleProfile(customer) : undefined}
                         >
-                          <td className="order-id-toggle">
-                            <span className="plan-expand-icon">
-                              <i className={`bi ${isExpanded ? 'bi-chevron-down' : 'bi-chevron-right'}`}></i>
-                            </span>
-                          </td>
+                          {installmentsOn && (
+                            <td className="order-id-toggle">
+                              <span className="plan-expand-icon">
+                                <i className={`bi ${isExpanded ? 'bi-chevron-down' : 'bi-chevron-right'}`}></i>
+                              </span>
+                            </td>
+                          )}
                           <td className="fw-semibold">{customer.name || '-'}</td>
                           <td className="text-muted">{customer.phone || '-'}</td>
                           <td className="text-muted">{customer.id_card_no || '-'}</td>
                           <td className="text-muted">{customer.email || '-'}</td>
-                          <td>
-                            <span className={`badge ${customer.open_plans_count ? 'bg-warning text-dark' : 'bg-secondary'}`}>
-                              {customer.open_plans_count || 0}
-                            </span>
-                          </td>
+                          {installmentsOn && (
+                            <td>
+                              <span className={`badge ${customer.open_plans_count ? 'bg-warning text-dark' : 'bg-secondary'}`}>
+                                {customer.open_plans_count || 0}
+                              </span>
+                            </td>
+                          )}
                           {canManage && (
                             <td>
                               <button
@@ -248,7 +253,7 @@ const Customers = () => {
                             </td>
                           )}
                         </tr>
-                        {isExpanded && (
+                        {installmentsOn && isExpanded && (
                           <tr className="plan-installments-row">
                             <td colSpan={canManage ? 7 : 6}>
                               <div className="plan-installments-wrap">

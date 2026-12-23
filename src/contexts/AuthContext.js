@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { authService, PERMISSIONS } from '../services';
 import { resolveHomePath } from '../utils/authRouting';
+import { userHasModule } from '../utils/modules';
 
 const AuthContext = createContext(null);
 
@@ -13,6 +15,7 @@ export const useAuth = () => {
 };
 
 export const AuthProvider = ({ children }) => {
+  const { t } = useTranslation();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -110,6 +113,17 @@ export const AuthProvider = ({ children }) => {
   const canManagePlatform =
     !!user && hasPermission([PERMISSIONS.ROLES_MANAGE, PERMISSIONS.PLATFORM_MANAGE]);
 
+  const hasModule = (key) => userHasModule(user, key);
+
+  /** Venue wording (Courts, Zones) with a per-language override, falling back to the normal string. */
+  const term = (key) => {
+    const fallback = t(key);
+    const venue = user?.venueProfile;
+    const own = venue?.type ? venue.terms?.[key] : null;
+    if (!own) return fallback;
+    return t(`venue_${venue.type}_${key}`, { defaultValue: own });
+  };
+
   const value = {
     user,
     login,
@@ -126,6 +140,8 @@ export const AuthProvider = ({ children }) => {
     canManagePlatform,
     hasRole,
     hasPermission,
+    hasModule,
+    term,
     refreshUser,
   };
 

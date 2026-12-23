@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
+import BusinessTypePicker from '../components/BusinessTypePicker';
 import Captcha, { RECAPTCHA_SITE_KEY } from '../components/Captcha';
 import { APP_CONFIG } from '../config/app';
 import { authService } from '../services';
@@ -26,8 +27,11 @@ const Register = () => {
     confirmPassword: '',
     country: DEFAULT_COUNTRY_CODE,
     phone: '',
+    businessType: 'retail',
+    venueType: '',
   });
   const [success, setSuccess] = useState('');
+  const [verifyUrl, setVerifyUrl] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [phoneError, setPhoneError] = useState('');
@@ -78,6 +82,10 @@ const Register = () => {
       setError('Business name is required.');
       return;
     }
+    if (form.businessType === 'booking' && !form.venueType) {
+      setError('Choose the kind of venue.');
+      return;
+    }
     const nextPhoneError = phoneValidationMessage(form.phone, form.country);
     if (nextPhoneError) {
       setPhoneError(nextPhoneError);
@@ -94,9 +102,15 @@ const Register = () => {
         country: form.country,
         phone: toE164(form.phone, form.country),
         captchaToken,
+        businessType: form.businessType,
+        venueType: form.businessType === 'booking' ? form.venueType : undefined,
       });
       setSuccess(result.message);
-      setTimeout(() => navigate('/login', { state: { registered: true } }), 2000);
+      if (result.verifyUrl) {
+        setVerifyUrl(result.verifyUrl);
+      } else {
+        setTimeout(() => navigate('/login', { state: { registered: true } }), 2000);
+      }
     } catch (err) {
       setError(err.response?.data?.error || 'Registration failed.');
       // A token works once. Make the person tick the box again.
@@ -133,6 +147,11 @@ const Register = () => {
         <div className="alert alert-success auth-alert" role="alert">
           <i className="bi bi-check-circle me-2"></i>
           {success}
+          {verifyUrl && (
+            <div className="mt-2">
+              <a href={verifyUrl}>Verify this email</a>
+            </div>
+          )}
         </div>
       )}
 
@@ -158,6 +177,19 @@ const Register = () => {
             required
           />
         )}
+        <div className="mb-3">
+          <BusinessTypePicker
+            idPrefix="register"
+            businessType={form.businessType}
+            venueType={form.venueType}
+            onChange={(next) => setForm((prev) => ({ ...prev, ...next }))}
+          />
+          {form.businessType === 'booking' && (
+            <div className="form-text">
+              We add a few sample resources and packages for your venue. You can rename or delete them, and add drinks and snacks later.
+            </div>
+          )}
+        </div>
         {field(
           'fullName',
           'Full name',

@@ -3,11 +3,12 @@ import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { DASHBOARD_WIDGETS } from '../config/dashboardWidgets';
 
-const DashboardEditor = ({ widgets, onToggle, onClose, saving, isAdmin }) => {
+const DashboardEditor = ({ widgets, onToggle, onClose, saving, isAdmin, hasModule }) => {
   const { t } = useTranslation();
   const groups = DASHBOARD_WIDGETS.filter((widget) => {
     if (widget.adminOnly && !isAdmin) return false;
     if (widget.salesOnly && !isAdmin) return false;
+    if (widget.module && hasModule && !hasModule(widget.module)) return false;
     return true;
   }).reduce((acc, widget) => {
     if (!acc[widget.groupKey]) acc[widget.groupKey] = [];
