@@ -103,7 +103,7 @@ function BookingCalendar({
             type="button"
             className="btn btn-primary btn-sm"
             disabled={resources.length === 0}
-            onClick={() => onCreate(anchor, defaultMinutes(resources, parseDate(anchor)))}
+            onClick={() => onCreate(anchor, null)}
           >
             {t('newBooking')}
           </button>

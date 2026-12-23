@@ -43,3 +43,7 @@ export const VENUE_TYPES = [
 export function venueLabel(key) {
   return VENUE_TYPES.find((venue) => venue.key === key)?.label || '';
 }
+
+export function isEventVenue(type) {
+  return type === 'play_area' || type === 'party_venue';
+}

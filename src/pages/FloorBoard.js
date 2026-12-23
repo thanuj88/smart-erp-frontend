@@ -197,7 +197,7 @@ function FloorBoard() {
   const lanes = useMemo(() => resources.map((resource) => {
     const here = rows.filter((booking) => String(booking.resource_id) === String(resource.id));
     const playing = here.filter((booking) => booking.status === 'checked_in');
-    const arriving = here.filter((booking) => booking.status === 'reserved');
+    const arriving = here.filter((booking) => booking.status === 'reserved' || booking.status === 'pending');
     const inside = playing.reduce((sum, booking) => sum + (Number(booking.people) || 0), 0);
     return { resource, playing, arriving, inside };
   }), [resources, rows]);

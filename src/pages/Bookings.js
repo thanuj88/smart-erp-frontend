@@ -6,15 +6,89 @@ import AdminLoading from '../components/AdminLoading';
 import BookingCalendar from '../components/BookingCalendar';
 import CheckinPrintLayer from '../components/CheckinPrintLayer';
 import { useAuth } from '../contexts/AuthContext';
-import { useBusinessName } from '../contexts/TenantSettingsContext';
+import { useBusinessName, useTenantSettings } from '../contexts/TenantSettingsContext';
 import { bookingService, customerService, packageService, resourceService } from '../services';
-import { fromLocalInput, localDate, timeLabel, toOffsetIso } from '../utils/bookingTime';
+import { isEventVenue } from '../config/venueTypes';
+import { localDate, timeLabel, toOffsetIso, weekdayKey } from '../utils/bookingTime';
 import { visibleBounds, wallParts } from '../utils/bookingCalendar';
 import { checkinPrintJob } from '../utils/checkinTicket';
 
+const WAITING = new Set(['pending', 'reserved']);
+
+function moneyValue(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(2) : '';
+}
+
+function requiredAdvance(price, percent) {
+  const cents = Math.round((Number(price) || 0) * 100);
+  const share = Number(percent);
+  if (cents <= 0 || !Number.isFinite(share) || share <= 0) return 0;
+  return Math.ceil((cents * share) / 100) / 100;
+}
+
+function durationHours(pkg) {
+  const minutes = Number(pkg?.base_minutes) || 0;
+  return minutes ? String(minutes / 60) : '';
+}
+
+function resourcesForPackage(pkg, resources) {
+  const linked = (pkg?.resource_ids || []).map(String);
+  if (!linked.length) return resources;
+  const matched = resources.filter((resource) => linked.includes(String(resource.id)));
+  return matched.length ? matched : resources;
+}
+
+function startTimesFor(resource, date, durationMinutes) {
+  if (!resource || !date) return [];
+  const hours = resource.opening_hours?.[weekdayKey(date)];
+  if (!hours?.open || !hours?.close) return [];
+  const [openH, openM] = hours.open.split(':').map(Number);
+  const [closeH, closeM] = hours.close.split(':').map(Number);
+  const open = openH * 60 + openM;
+  const close = closeH * 60 + closeM;
+  const duration = Math.max(30, Number(durationMinutes) || 60);
+  const times = [];
+  for (let minutes = open; minutes + duration <= close; minutes += 30) {
+    times.push(timeLabel(minutes));
+  }
+  return times;
+}
+
+function emptyForm(packages, resources, date, minutes) {
+  const pkg = packages[0];
+  const linked = resourcesForPackage(pkg, resources);
+  const resource = linked[0] || resources[0];
+  const price = Number(pkg?.base_price) || 0;
+  const percent = Number.isFinite(Number(pkg?.advance_percent)) ? Number(pkg.advance_percent) : 25;
+  const start = Number.isFinite(minutes) ? timeLabel(minutes - (minutes % 30)) : '';
+  return {
+    customer_name: '',
+    customer_phone: '',
+    customer_id: '',
+    child_name: '',
+    package_id: pkg ? String(pkg.id) : '',
+    resource_id: resource ? String(resource.id) : '',
+    date: date || localDate(),
+    start_time: start,
+    child_count: '10',
+    adult_count: '10',
+    players: String(pkg?.included_people || 1),
+    agreed_price: moneyValue(price),
+    advance_paid: moneyValue(requiredAdvance(price, percent)),
+    advance_method: 'cash',
+    status: 'pending',
+    exclusive: pkg?.book_whole === true,
+    notes: '',
+    answers: {},
+  };
+}
+
 function Bookings() {
   const { t } = useTranslation();
-  const { term } = useAuth();
+  const { term, user } = useAuth();
+  const eventVenue = isEventVenue(user?.venueProfile?.type);
+  const { formatMoney, symbol } = useTenantSettings();
   const storeName = useBusinessName();
   const [printJob, setPrintJob] = useState(null);
 
@@ -38,7 +112,7 @@ function Bookings() {
   const [selected, setSelected] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(null);
-  const [phone, setPhone] = useState('');
+  const [formError, setFormError] = useState('');
   const bounds = useMemo(() => visibleBounds(anchor, view), [anchor, view]);
 
   useEffect(() => {
@@ -83,59 +157,93 @@ function Bookings() {
     load();
   }, [load]);
 
-  const openNew = (date, minutes) => {
-    if (resources.length === 0) return;
-    const [year, month, day] = date.split('-').map(Number);
-    const when = new Date(year, month - 1, day, Math.floor(minutes / 60), minutes % 60, 0, 0);
-    const local = new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    setForm({
-      resource_id: String(resources[0].id),
-      package_id: packages[0] ? String(packages[0].id) : '',
-      people: '1',
-      starts_local: local,
-      walk_in: false,
-      customer_id: '',
-      customer_name: '',
+  const activeResources = resources.filter((resource) => resource.is_active !== false);
+  const selectedPackage = packages.find((pkg) => String(pkg.id) === String(form?.package_id));
+  const packageResources = resourcesForPackage(selectedPackage, activeResources);
+  const selectedResource = packageResources.find((resource) => String(resource.id) === String(form?.resource_id))
+    || packageResources[0];
+  const advancePercent = Number.isFinite(Number(selectedPackage?.advance_percent))
+    ? Number(selectedPackage.advance_percent)
+    : 25;
+  const advanceDue = requiredAdvance(form?.agreed_price, advancePercent);
+  const startTimes = startTimesFor(selectedResource, form?.date, selectedPackage?.base_minutes);
+  const childLimit = Math.min(20, Number(selectedResource?.capacity) || 20);
+  const playerLimit = Number(selectedResource?.capacity) || 1;
+
+  const applyPackage = (packageId, current) => {
+    const pkg = packages.find((item) => String(item.id) === String(packageId));
+    const linked = resourcesForPackage(pkg, activeResources);
+    const resource = linked.find((item) => String(item.id) === String(current.resource_id)) || linked[0];
+    const price = Number(pkg?.base_price) || 0;
+    const percent = Number.isFinite(Number(pkg?.advance_percent)) ? Number(pkg.advance_percent) : 25;
+    return {
+      ...current,
+      package_id: packageId,
+      resource_id: resource ? String(resource.id) : '',
+      agreed_price: moneyValue(price),
+      advance_paid: moneyValue(requiredAdvance(price, percent)),
+      exclusive: pkg?.book_whole === true,
+      players: String(pkg?.included_people || current.players || 1),
       answers: {},
-    });
-    setPhone('');
+    };
+  };
+
+  const openNew = (date, minutes) => {
+    if (activeResources.length === 0) return;
+    setForm(emptyForm(packages, activeResources, date, minutes));
+    setFormError('');
     setShowModal(true);
   };
 
-  const lookup = async () => {
+  const lookup = async (phone) => {
     if (!phone.trim()) return;
     try {
       const customer = await customerService.lookupByPhone(phone.trim());
-      setForm((prev) => ({ ...prev, customer_id: customer?.id || '', customer_name: customer?.name || '' }));
-      if (!customer) setError(t('customerNotFound'));
+      setForm((prev) => ({
+        ...prev,
+        customer_id: customer?.id || '',
+        customer_name: customer?.name || prev.customer_name,
+      }));
     } catch {
-      setForm((prev) => ({ ...prev, customer_id: '', customer_name: '' }));
-      setError(t('customerNotFound'));
+      setForm((prev) => ({ ...prev, customer_id: '' }));
     }
   };
 
   const create = async (event) => {
     event.preventDefault();
     setError('');
+    setFormError('');
     try {
+      if (!form.start_time) throw new Error(t('chooseTime'));
+      if (!form.resource_id) throw new Error(t('resource'));
       const created = await bookingService.create({
+        event_booking: true,
         resource_id: form.resource_id,
         package_id: form.package_id,
-        people: Number(form.people),
         customer_id: form.customer_id || null,
-        starts_at: form.walk_in ? toOffsetIso(new Date()) : fromLocalInput(form.starts_local),
-        walk_in: form.walk_in,
+        customer_name: form.customer_name,
+        customer_phone: form.customer_phone,
+        child_name: eventVenue ? form.child_name : '',
+        child_count: eventVenue ? Number(form.child_count) : undefined,
+        adult_count: eventVenue ? Number(form.adult_count) : undefined,
+        people: eventVenue ? undefined : Number(form.players),
+        starts_at: toOffsetIso(new Date(`${form.date}T${form.start_time}:00`)),
+        agreed_price: Number(form.agreed_price),
+        advance_paid: Number(form.advance_paid || 0),
+        advance_method: form.advance_method,
+        status: form.status,
+        exclusive: form.exclusive,
+        notes: form.notes,
         answers: form.answers,
       });
-      setSuccess(form.walk_in ? t('walkInStarted', { code: created.checkin_code || '' }) : t('bookingCreated'));
-      if (form.walk_in) printCheckin(created);
+      setSuccess(t('bookingCreated'));
       setShowModal(false);
-      const starts = form.walk_in ? localDate() : form.starts_local.slice(0, 10);
+      const starts = created.service_date || form.date;
       if (starts < bounds.from || starts > bounds.to) setAnchor(starts);
       else await load();
     } catch (err) {
       const clash = err.response?.data?.booking;
-      setError(clash ? t('slotTaken', { name: clash.customer_name || t('anotherBooking') }) : (err.response?.data?.error || t('bookingSaveFailed')));
+      setFormError(clash ? t('slotTaken', { name: clash.customer_name || t('anotherBooking') }) : (err.response?.data?.error || err.message || t('bookingSaveFailed')));
     }
   };
 
@@ -161,6 +269,7 @@ function Bookings() {
 
   const startClock = selected ? wallParts(selected.starts_at) : null;
   const endClock = selected ? wallParts(selected.planned_ends_at) : null;
+  const selectedStatus = selected?.status === 'reserved' ? t('confirmed') : t(selected?.status);
 
   return (
     <div className="page-content">
@@ -182,13 +291,19 @@ function Bookings() {
         {selected && (
           <div className="bkcal-detail">
             <div>
-              <strong>{selected.customer_name || t('walkIn')}</strong>
+              <strong>{selected.child_name || selected.customer_name || t('walkIn')}</strong>
               <div className="text-muted">
                 {startClock ? timeLabel(startClock.minutes) : ''}
                 {endClock ? `–${timeLabel(endClock.minutes)}` : ''}
                 {' · '}
-                {selected.resource_name} · {selected.package_name} · {t(selected.status)}
+                {selected.resource_name} · {selected.package_name} · {selectedStatus}
                 {selected.checkin_code ? ` · ${t('checkinCode', { code: selected.checkin_code })}` : ''}
+              </div>
+              <div className="small text-muted">
+                {selected.customer_name}
+                {selected.customer_phone ? ` · ${selected.customer_phone}` : ''}
+                {selected.agreed_price != null ? ` · ${formatMoney(selected.agreed_price)}` : ''}
+                {selected.advance_paid ? ` · ${t('advancePaidShort')} ${formatMoney(selected.advance_paid)}` : ''}
               </div>
               {(selected.answers || []).length > 0 && (
                 <ul className="list-unstyled small mb-0 mt-1">
@@ -197,15 +312,16 @@ function Bookings() {
                   ))}
                 </ul>
               )}
+              {selected.notes && <div className="small mt-1">{selected.notes}</div>}
             </div>
             <div className="d-flex flex-wrap gap-2">
-              {selected.status === 'reserved' && (
+              {WAITING.has(selected.status) && (
                 <button type="button" className="btn btn-primary" onClick={() => run('check-in', selected)}>{t('checkIn')}</button>
               )}
-              {selected.status === 'reserved' && (
+              {WAITING.has(selected.status) && (
                 <button type="button" className="btn btn-outline-secondary" onClick={() => run('no-show', selected)}>{t('noShow')}</button>
               )}
-              {(selected.status === 'reserved' || selected.status === 'checked_in') && (
+              {(WAITING.has(selected.status) || selected.status === 'checked_in') && (
                 <button type="button" className="btn btn-outline-danger" onClick={() => run('cancel', selected)}>{t('cancelBooking')}</button>
               )}
               <button type="button" className="btn btn-outline-secondary" onClick={() => setSelected(null)}>{t('close')}</button>
@@ -216,66 +332,269 @@ function Bookings() {
 
       {showModal && form && (
         <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog">
+          <div className="modal-dialog modal-lg modal-dialog-scrollable">
             <div className="modal-content">
               <form onSubmit={create}>
                 <div className="modal-header">
-                  <h5 className="modal-title">{t('newBooking')}</h5>
+                  <h5 className="modal-title">{eventVenue ? t('newEventBooking') : t('newBooking')}</h5>
                   <button type="button" className="btn-close" onClick={() => setShowModal(false)} aria-label="Close"></button>
                 </div>
                 <div className="modal-body">
-                  <label className="form-label" htmlFor="booking-resource">{term('resource')}</label>
-                  <select id="booking-resource" className="form-select mb-3" value={form.resource_id} onChange={(e) => setForm({ ...form, resource_id: e.target.value })}>
-                    {resources.map((resource) => (
-                      <option key={resource.id} value={resource.id}>{resource.name}</option>
-                    ))}
-                  </select>
-                  <label className="form-label" htmlFor="booking-package">{t('package')}</label>
-                  <select id="booking-package" className="form-select mb-3" value={form.package_id} onChange={(e) => setForm({ ...form, package_id: e.target.value, answers: {} })} required>
-                    {packages.map((pkg) => (
-                      <option key={pkg.id} value={pkg.id}>{pkg.name}</option>
-                    ))}
-                  </select>
-                  {packages.find((pkg) => String(pkg.id) === String(form.package_id))?.book_whole && (
-                    <p className="small text-muted">{t('bookWholeHelp')}</p>
-                  )}
-                  <label className="form-label" htmlFor="booking-start">{t('starts')}</label>
-                  <input id="booking-start" type="datetime-local" className="form-control mb-3" value={form.starts_local} onChange={(e) => setForm({ ...form, starts_local: e.target.value })} disabled={form.walk_in} required={!form.walk_in} />
-                  <label className="form-label" htmlFor="booking-people">{term('people')}</label>
-                  <input id="booking-people" type="number" min="1" className="form-control mb-3" value={form.people} onChange={(e) => setForm({ ...form, people: e.target.value })} required />
-                  {(packages.find((pkg) => String(pkg.id) === String(form.package_id))?.questions || []).map((question) => (
-                    <div key={question.id}>
-                      <label className="form-label" htmlFor={`booking-answer-${question.id}`}>
-                        {question.label}{question.required ? ' *' : ''}
-                      </label>
+                  <p className="text-muted small">
+                    {eventVenue ? t('eventBookingHelp') : t('bookingHelp', { resource: term('resource').toLowerCase() })}
+                  </p>
+                  {formError && <div className="alert alert-danger py-2">{formError}</div>}
+                  <div className="row g-3">
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-parent">{eventVenue ? t('parentCustomer') : t('customer')}</label>
                       <input
-                        id={`booking-answer-${question.id}`}
-                        type={question.type === 'number' ? 'number' : 'text'}
-                        min={question.type === 'number' ? '0' : undefined}
-                        className="form-control mb-3"
-                        value={form.answers[question.id] || ''}
-                        required={question.required}
-                        onChange={(e) => setForm({
-                          ...form,
-                          answers: { ...form.answers, [question.id]: e.target.value },
-                        })}
+                        id="booking-parent"
+                        className="form-control"
+                        value={form.customer_name}
+                        onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
+                        required
+                        autoFocus
                       />
                     </div>
-                  ))}
-                  <label className="form-label" htmlFor="booking-phone">{t('customerPhone')}</label>
-                  <div className="input-group mb-2">
-                    <input id="booking-phone" className="form-control" value={phone} onChange={(e) => setPhone(e.target.value)} />
-                    <button type="button" className="btn btn-outline-secondary" onClick={lookup}>{t('find')}</button>
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-phone">{t('phone')}</label>
+                      <input
+                        id="booking-phone"
+                        className="form-control"
+                        inputMode="tel"
+                        placeholder="0771234567"
+                        value={form.customer_phone}
+                        onChange={(e) => setForm({ ...form, customer_phone: e.target.value, customer_id: '' })}
+                        onBlur={(e) => lookup(e.target.value)}
+                        required
+                      />
+                    </div>
+                    {eventVenue && (
+                      <div className="col-md-6">
+                        <label className="form-label" htmlFor="booking-child">{t('birthdayChild')}</label>
+                        <input
+                          id="booking-child"
+                          className="form-control"
+                          value={form.child_name}
+                          onChange={(e) => setForm({ ...form, child_name: e.target.value })}
+                          required
+                        />
+                      </div>
+                    )}
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-package">{t('package')}</label>
+                      <select
+                        id="booking-package"
+                        className="form-select"
+                        value={form.package_id}
+                        onChange={(e) => setForm((prev) => applyPackage(e.target.value, prev))}
+                        required
+                      >
+                        {packages.map((pkg) => (
+                          <option key={pkg.id} value={pkg.id}>{pkg.name}</option>
+                        ))}
+                      </select>
+                      <div className="form-text">{t('packageSetUnder')}</div>
+                    </div>
+                    {(packageResources.length > 1 || resources.length > 1) && (
+                      <div className="col-md-6">
+                        <label className="form-label" htmlFor="booking-resource">{term('resource')}</label>
+                        <select
+                          id="booking-resource"
+                          className="form-select"
+                          value={form.resource_id}
+                          onChange={(e) => setForm({ ...form, resource_id: e.target.value, start_time: '' })}
+                          required
+                        >
+                          {packageResources.map((resource) => (
+                            <option key={resource.id} value={resource.id}>{resource.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-date">{t('date')}</label>
+                      <input
+                        id="booking-date"
+                        type="date"
+                        className="form-control"
+                        value={form.date}
+                        onChange={(e) => setForm({ ...form, date: e.target.value, start_time: '' })}
+                        required
+                      />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-time">{t('startTime')}</label>
+                      <select
+                        id="booking-time"
+                        className="form-select"
+                        value={form.start_time}
+                        onChange={(e) => setForm({ ...form, start_time: e.target.value })}
+                        required
+                      >
+                        <option value="">{t('chooseTime')}</option>
+                        {startTimes.map((slot) => (
+                          <option key={slot} value={slot}>{slot}</option>
+                        ))}
+                      </select>
+                      {eventVenue && <div className="form-text">{t('leaveHourBetween')}</div>}
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-duration">{t('durationHours')}</label>
+                      <input
+                        id="booking-duration"
+                        className="form-control bg-light"
+                        value={durationHours(selectedPackage)}
+                        readOnly
+                      />
+                    </div>
+                    {eventVenue ? (
+                      <>
+                        <div className="col-md-6">
+                          <label className="form-label" htmlFor="booking-children">{t('childrenCount')}</label>
+                          <input
+                            id="booking-children"
+                            type="number"
+                            min="0"
+                            max={childLimit}
+                            className="form-control"
+                            value={form.child_count}
+                            onChange={(e) => setForm({ ...form, child_count: e.target.value })}
+                          />
+                          <div className="form-text">{t('upToChildren', { count: childLimit })}</div>
+                        </div>
+                        <div className="col-md-6">
+                          <label className="form-label" htmlFor="booking-adults">{t('adultsCount')}</label>
+                          <input
+                            id="booking-adults"
+                            type="number"
+                            min="0"
+                            className="form-control"
+                            value={form.adult_count}
+                            onChange={(e) => setForm({ ...form, adult_count: e.target.value })}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <div className="col-md-6">
+                        <label className="form-label" htmlFor="booking-players">{term('people')}</label>
+                        <input
+                          id="booking-players"
+                          type="number"
+                          min="1"
+                          max={playerLimit}
+                          className="form-control"
+                          value={form.players}
+                          onChange={(e) => setForm({ ...form, players: e.target.value })}
+                        />
+                      </div>
+                    )}
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-price">{t('agreedPrice', { symbol: symbol || '' })}</label>
+                      <input
+                        id="booking-price"
+                        className="form-control bg-light"
+                        value={form.agreed_price}
+                        readOnly
+                      />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-advance">{t('advancePaid', { symbol: symbol || '' })}</label>
+                      <input
+                        id="booking-advance"
+                        className="form-control"
+                        inputMode="decimal"
+                        value={form.advance_paid}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          const paid = Number(next);
+                          setForm({
+                            ...form,
+                            advance_paid: next,
+                            status: form.status === 'confirmed' && !(paid >= advanceDue) ? 'pending' : form.status,
+                          });
+                        }}
+                        required
+                      />
+                      <div className="form-text">{t('advanceShareHelp', { percent: advancePercent, amount: formatMoney(advanceDue) })}</div>
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-method">{t('advanceMethod')}</label>
+                      <select
+                        id="booking-method"
+                        className="form-select"
+                        value={form.advance_method}
+                        onChange={(e) => setForm({ ...form, advance_method: e.target.value })}
+                        required
+                      >
+                        <option value="cash">{t('cash')}</option>
+                        <option value="card">{t('card')}</option>
+                      </select>
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="booking-status">{t('status')}</label>
+                      <select
+                        id="booking-status"
+                        className="form-select"
+                        value={form.status}
+                        onChange={(e) => setForm({ ...form, status: e.target.value })}
+                        required
+                      >
+                        <option value="pending">{t('pendingStatus')}</option>
+                        <option value="confirmed" disabled={Number(form.advance_paid) < advanceDue}>{t('confirmed')}</option>
+                      </select>
+                      <div className="form-text">{t('confirmNeedsAdvance')}</div>
+                    </div>
+                    {selectedResource?.booking_mode === 'shared' && (
+                      <div className="col-md-6 d-flex align-items-end">
+                        <label className="form-check mb-2">
+                          <input
+                            type="checkbox"
+                            className="form-check-input"
+                            checked={form.exclusive}
+                            onChange={(e) => setForm({ ...form, exclusive: e.target.checked })}
+                          />
+                          <span className="form-check-label">
+                            {eventVenue ? t('exclusivePlay') : t('exclusiveResource', { resource: term('resource').toLowerCase() })}
+                          </span>
+                        </label>
+                      </div>
+                    )}
+                    {(selectedPackage?.questions || []).map((question) => (
+                      <div className="col-md-6" key={question.id}>
+                        <label className="form-label" htmlFor={`booking-answer-${question.id}`}>
+                          {question.label}{question.required ? ' *' : ''}
+                        </label>
+                        <input
+                          id={`booking-answer-${question.id}`}
+                          type={question.type === 'number' ? 'number' : 'text'}
+                          min={question.type === 'number' ? '0' : undefined}
+                          className="form-control"
+                          value={form.answers[question.id] || ''}
+                          required={question.required}
+                          onChange={(e) => setForm({
+                            ...form,
+                            answers: { ...form.answers, [question.id]: e.target.value },
+                          })}
+                        />
+                      </div>
+                    ))}
+                    <div className="col-12">
+                      <label className="form-label" htmlFor="booking-notes">{eventVenue ? t('inclusionsNotes') : t('bookingNotes')}</label>
+                      <textarea
+                        id="booking-notes"
+                        className="form-control"
+                        rows={3}
+                        placeholder={eventVenue ? t('inclusionsPlaceholder') : t('bookingNotesPlaceholder')}
+                        value={form.notes}
+                        onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                      />
+                    </div>
                   </div>
-                  {form.customer_name && <p className="small text-success">{form.customer_name}</p>}
-                  <label className="form-check">
-                    <input type="checkbox" className="form-check-input" checked={form.walk_in} onChange={(e) => setForm({ ...form, walk_in: e.target.checked })} />
-                    <span className="form-check-label">{t('walkInNow')}</span>
-                  </label>
                 </div>
                 <div className="modal-footer">
                   <button type="button" className="btn btn-outline-secondary" onClick={() => setShowModal(false)}>{t('Cancel')}</button>
-                  <button type="submit" className="btn btn-primary">{t('save')}</button>
+                  <button type="submit" className="btn btn-primary">{t('saveBooking')}</button>
                 </div>
               </form>
             </div>

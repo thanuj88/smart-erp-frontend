@@ -151,6 +151,35 @@ body {
   margin-top: calc(var(--dreams-topbar-height) + 12px);
 }
 
+.modal.show .modal-dialog-scrollable {
+  height: calc(100dvh - var(--dreams-topbar-height) - 24px);
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 24px);
+  margin-bottom: 12px;
+}
+
+.modal-dialog-scrollable .modal-content {
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.modal-dialog-scrollable .modal-content > form {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.modal-dialog-scrollable .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
 /* Add User modal — compact layout, no scroll on laptop */
 .users-add-modal-backdrop {
   background-color: rgba(0, 0, 0, 0.5);
