@@ -9,6 +9,7 @@ import { useConfirm } from '../contexts/ConfirmContext';
 import { packageService, resourceService } from '../services';
 import { useTenantSettings } from '../contexts/TenantSettingsContext';
 import { useAuth } from '../contexts/AuthContext';
+import { usesBookingAdvance } from '../config/venueTypes';
 
 const emptyForm = () => ({
   name: '',
@@ -33,7 +34,8 @@ function newQuestion() {
 
 function Packages() {
   const { t } = useTranslation();
-  const { term } = useAuth();
+  const { term, user } = useAuth();
+  const collectAdvance = usesBookingAdvance(user?.venueProfile?.type);
   const { confirm } = useConfirm();
   const { formatMoney } = useTenantSettings();
   const [rows, setRows] = useState([]);
@@ -102,7 +104,7 @@ function Packages() {
         grace_minutes: Number(form.grace_minutes),
         included_people: Number(form.included_people),
         price_per_extra_person: Number(form.price_per_extra_person),
-        advance_percent: Number(form.advance_percent),
+        advance_percent: collectAdvance ? Number(form.advance_percent) : 0,
       };
       if (editing) await packageService.update(editing.id, payload);
       else await packageService.create(payload);
@@ -248,10 +250,12 @@ function Packages() {
                       <label className="form-label" htmlFor="package-extra">{t('extraPerson')}</label>
                       <input id="package-extra" type="number" min="0" step="0.01" className="form-control" value={form.price_per_extra_person} onChange={(e) => setForm({ ...form, price_per_extra_person: e.target.value })} required />
                     </div>
-                    <div className="col-md-2">
-                      <label className="form-label" htmlFor="package-advance">{t('advancePercent')}</label>
-                      <input id="package-advance" type="number" min="0" max="100" className="form-control" value={form.advance_percent} onChange={(e) => setForm({ ...form, advance_percent: e.target.value })} required />
-                    </div>
+                    {collectAdvance && (
+                      <div className="col-md-2">
+                        <label className="form-label" htmlFor="package-advance">{t('advancePercent')}</label>
+                        <input id="package-advance" type="number" min="0" max="100" className="form-control" value={form.advance_percent} onChange={(e) => setForm({ ...form, advance_percent: e.target.value })} required />
+                      </div>
+                    )}
                     <div className="col-12">
                       <div className="form-label">{term('resources')}</div>
                       <div className="d-flex flex-wrap gap-2">

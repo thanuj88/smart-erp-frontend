@@ -8,10 +8,11 @@ import CheckinPrintLayer from '../components/CheckinPrintLayer';
 import { useAuth } from '../contexts/AuthContext';
 import { useBusinessName, useTenantSettings } from '../contexts/TenantSettingsContext';
 import { bookingService, customerService, packageService, resourceService } from '../services';
-import { isEventVenue } from '../config/venueTypes';
+import { isEventVenue, usesBookingAdvance } from '../config/venueTypes';
 import { localDate, timeLabel, toOffsetIso, weekdayKey } from '../utils/bookingTime';
 import { visibleBounds, wallParts } from '../utils/bookingCalendar';
 import { checkinPrintJob } from '../utils/checkinTicket';
+import { placesAt } from '../utils/floorCapacity';
 
 const WAITING = new Set(['pending', 'reserved']);
 
@@ -55,12 +56,14 @@ function startTimesFor(resource, date, durationMinutes) {
   return times;
 }
 
-function emptyForm(packages, resources, date, minutes) {
+function emptyForm(packages, resources, date, minutes, collectAdvance) {
   const pkg = packages[0];
   const linked = resourcesForPackage(pkg, resources);
   const resource = linked[0] || resources[0];
   const price = Number(pkg?.base_price) || 0;
-  const percent = Number.isFinite(Number(pkg?.advance_percent)) ? Number(pkg.advance_percent) : 25;
+  const percent = collectAdvance && Number.isFinite(Number(pkg?.advance_percent))
+    ? Number(pkg.advance_percent)
+    : collectAdvance ? 25 : 0;
   const start = Number.isFinite(minutes) ? timeLabel(minutes - (minutes % 30)) : '';
   return {
     customer_name: '',
@@ -75,9 +78,9 @@ function emptyForm(packages, resources, date, minutes) {
     adult_count: '10',
     players: String(pkg?.included_people || 1),
     agreed_price: moneyValue(price),
-    advance_paid: moneyValue(requiredAdvance(price, percent)),
+    advance_paid: collectAdvance ? moneyValue(requiredAdvance(price, percent)) : '0.00',
     advance_method: 'cash',
-    status: 'pending',
+    status: collectAdvance ? 'pending' : 'confirmed',
     exclusive: pkg?.book_whole === true,
     notes: '',
     answers: {},
@@ -88,6 +91,7 @@ function Bookings() {
   const { t } = useTranslation();
   const { term, user } = useAuth();
   const eventVenue = isEventVenue(user?.venueProfile?.type);
+  const collectAdvance = usesBookingAdvance(user?.venueProfile?.type);
   const { formatMoney, symbol } = useTenantSettings();
   const storeName = useBusinessName();
   const [printJob, setPrintJob] = useState(null);
@@ -113,6 +117,7 @@ function Bookings() {
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(null);
   const [formError, setFormError] = useState('');
+  const [dayBookings, setDayBookings] = useState([]);
   const bounds = useMemo(() => visibleBounds(anchor, view), [anchor, view]);
 
   useEffect(() => {
@@ -157,31 +162,80 @@ function Bookings() {
     load();
   }, [load]);
 
+  useEffect(() => {
+    if (!showModal || !form?.date) return undefined;
+    let cancel = false;
+    bookingService.list(form.date)
+      .then((rows) => {
+        if (!cancel) setDayBookings(rows);
+      })
+      .catch(() => {
+        if (!cancel) setDayBookings(bookings);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [showModal, form?.date, bookings]);
+
   const activeResources = resources.filter((resource) => resource.is_active !== false);
   const selectedPackage = packages.find((pkg) => String(pkg.id) === String(form?.package_id));
   const packageResources = resourcesForPackage(selectedPackage, activeResources);
   const selectedResource = packageResources.find((resource) => String(resource.id) === String(form?.resource_id))
     || packageResources[0];
-  const advancePercent = Number.isFinite(Number(selectedPackage?.advance_percent))
+  const advancePercent = collectAdvance && Number.isFinite(Number(selectedPackage?.advance_percent))
     ? Number(selectedPackage.advance_percent)
-    : 25;
-  const advanceDue = requiredAdvance(form?.agreed_price, advancePercent);
+    : collectAdvance ? 25 : 0;
+  const advanceDue = collectAdvance ? requiredAdvance(form?.agreed_price, advancePercent) : 0;
   const startTimes = startTimesFor(selectedResource, form?.date, selectedPackage?.base_minutes);
   const childLimit = Math.min(20, Number(selectedResource?.capacity) || 20);
   const playerLimit = Number(selectedResource?.capacity) || 1;
+  const requestedPeople = eventVenue
+    ? (Number(form?.child_count) || 0) + (Number(form?.adult_count) || 0)
+    : Number(form?.players) || 1;
+  const takesWhole = form?.exclusive === true || selectedPackage?.book_whole === true;
+  const requestedPlaces = takesWhole
+    ? (Number(selectedResource?.capacity) || requestedPeople)
+    : requestedPeople;
+  const peopleWord = term('people').toLowerCase();
+  const openTimes = startTimes.filter((time) => {
+    const places = placesAt(
+      dayBookings,
+      selectedResource,
+      form?.date,
+      time,
+      selectedPackage?.base_minutes,
+      Date.now()
+    );
+    return places.remaining >= requestedPlaces;
+  });
+  const selectedPlaces = form?.start_time
+    ? placesAt(
+      dayBookings,
+      selectedResource,
+      form.date,
+      form.start_time,
+      selectedPackage?.base_minutes,
+      Date.now()
+    )
+    : null;
+  const timeBlocked = Boolean(form?.start_time) && (
+    !openTimes.includes(form.start_time) || (selectedPlaces && selectedPlaces.remaining < requestedPlaces)
+  );
 
   const applyPackage = (packageId, current) => {
     const pkg = packages.find((item) => String(item.id) === String(packageId));
     const linked = resourcesForPackage(pkg, activeResources);
     const resource = linked.find((item) => String(item.id) === String(current.resource_id)) || linked[0];
     const price = Number(pkg?.base_price) || 0;
-    const percent = Number.isFinite(Number(pkg?.advance_percent)) ? Number(pkg.advance_percent) : 25;
+    const percent = collectAdvance && Number.isFinite(Number(pkg?.advance_percent))
+      ? Number(pkg.advance_percent)
+      : collectAdvance ? 25 : 0;
     return {
       ...current,
       package_id: packageId,
       resource_id: resource ? String(resource.id) : '',
       agreed_price: moneyValue(price),
-      advance_paid: moneyValue(requiredAdvance(price, percent)),
+      advance_paid: collectAdvance ? moneyValue(requiredAdvance(price, percent)) : '0.00',
       exclusive: pkg?.book_whole === true,
       players: String(pkg?.included_people || current.players || 1),
       answers: {},
@@ -190,7 +244,7 @@ function Bookings() {
 
   const openNew = (date, minutes) => {
     if (activeResources.length === 0) return;
-    setForm(emptyForm(packages, activeResources, date, minutes));
+    setForm(emptyForm(packages, activeResources, date, minutes, collectAdvance));
     setFormError('');
     setShowModal(true);
   };
@@ -209,12 +263,22 @@ function Bookings() {
     }
   };
 
+  useEffect(() => {
+    if (!showModal || !form) return;
+    if (form.start_time && openTimes.includes(form.start_time)) return;
+    const next = openTimes.find((time) => !form.start_time || time >= form.start_time) || openTimes[0] || '';
+    if (next !== (form.start_time || '')) {
+      setForm((prev) => (prev ? { ...prev, start_time: next } : prev));
+    }
+  }, [showModal, form, openTimes]);
+
   const create = async (event) => {
     event.preventDefault();
     setError('');
     setFormError('');
     try {
       if (!form.start_time) throw new Error(t('chooseTime'));
+      if (timeBlocked) throw new Error(t('bookingHeld', { count: selectedPlaces?.remaining || 0, people: peopleWord }));
       if (!form.resource_id) throw new Error(t('resource'));
       const created = await bookingService.create({
         event_booking: true,
@@ -229,8 +293,8 @@ function Bookings() {
         people: eventVenue ? undefined : Number(form.players),
         starts_at: toOffsetIso(new Date(`${form.date}T${form.start_time}:00`)),
         agreed_price: Number(form.agreed_price),
-        advance_paid: Number(form.advance_paid || 0),
-        advance_method: form.advance_method,
+        advance_paid: collectAdvance ? Number(form.advance_paid || 0) : 0,
+        advance_method: collectAdvance ? form.advance_method : '',
         status: form.status,
         exclusive: form.exclusive,
         notes: form.notes,
@@ -272,7 +336,7 @@ function Bookings() {
   const selectedStatus = selected?.status === 'reserved' ? t('confirmed') : t(selected?.status);
 
   return (
-    <div className="page-content">
+    <div className="page-content bookings-page">
       <PageHeader title={t('bookings')} subtitle={t('bookingsSubtitle')} />
       <AdminAlerts success={success} error={error} onClearSuccess={() => setSuccess('')} onClearError={() => setError('')} />
 
@@ -341,7 +405,9 @@ function Bookings() {
                 </div>
                 <div className="modal-body">
                   <p className="text-muted small">
-                    {eventVenue ? t('eventBookingHelp') : t('bookingHelp', { resource: term('resource').toLowerCase() })}
+                    {eventVenue
+                      ? t(collectAdvance ? 'eventBookingHelp' : 'eventBookingHelpPlain')
+                      : t(collectAdvance ? 'bookingHelp' : 'bookingHelpPlain', { resource: term('resource').toLowerCase() })}
                   </p>
                   {formError && <div className="alert alert-danger py-2">{formError}</div>}
                   <div className="row g-3">
@@ -433,10 +499,20 @@ function Bookings() {
                         required
                       >
                         <option value="">{t('chooseTime')}</option>
-                        {startTimes.map((slot) => (
+                        {openTimes.map((slot) => (
                           <option key={slot} value={slot}>{slot}</option>
                         ))}
                       </select>
+                      {selectedPlaces && form.start_time && (
+                        <div className={`form-text ${timeBlocked ? 'text-danger' : ''}`}>
+                          {t('bookingPlacesLeft', {
+                            count: selectedPlaces.remaining,
+                            capacity: selectedPlaces.capacity || selectedResource?.capacity,
+                            people: peopleWord,
+                          })}
+                        </div>
+                      )}
+                      {!openTimes.length && <div className="form-text text-danger">{t('noTimesLeft')}</div>}
                       {eventVenue && <div className="form-text">{t('leaveHourBetween')}</div>}
                     </div>
                     <div className="col-md-6">
@@ -498,39 +574,43 @@ function Bookings() {
                         readOnly
                       />
                     </div>
-                    <div className="col-md-6">
-                      <label className="form-label" htmlFor="booking-advance">{t('advancePaid', { symbol: symbol || '' })}</label>
-                      <input
-                        id="booking-advance"
-                        className="form-control"
-                        inputMode="decimal"
-                        value={form.advance_paid}
-                        onChange={(e) => {
-                          const next = e.target.value;
-                          const paid = Number(next);
-                          setForm({
-                            ...form,
-                            advance_paid: next,
-                            status: form.status === 'confirmed' && !(paid >= advanceDue) ? 'pending' : form.status,
-                          });
-                        }}
-                        required
-                      />
-                      <div className="form-text">{t('advanceShareHelp', { percent: advancePercent, amount: formatMoney(advanceDue) })}</div>
-                    </div>
-                    <div className="col-md-6">
-                      <label className="form-label" htmlFor="booking-method">{t('advanceMethod')}</label>
-                      <select
-                        id="booking-method"
-                        className="form-select"
-                        value={form.advance_method}
-                        onChange={(e) => setForm({ ...form, advance_method: e.target.value })}
-                        required
-                      >
-                        <option value="cash">{t('cash')}</option>
-                        <option value="card">{t('card')}</option>
-                      </select>
-                    </div>
+                    {collectAdvance && (
+                      <>
+                        <div className="col-md-6">
+                          <label className="form-label" htmlFor="booking-advance">{t('advancePaid', { symbol: symbol || '' })}</label>
+                          <input
+                            id="booking-advance"
+                            className="form-control"
+                            inputMode="decimal"
+                            value={form.advance_paid}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              const paid = Number(next);
+                              setForm({
+                                ...form,
+                                advance_paid: next,
+                                status: form.status === 'confirmed' && !(paid >= advanceDue) ? 'pending' : form.status,
+                              });
+                            }}
+                            required
+                          />
+                          <div className="form-text">{t('advanceShareHelp', { percent: advancePercent, amount: formatMoney(advanceDue) })}</div>
+                        </div>
+                        <div className="col-md-6">
+                          <label className="form-label" htmlFor="booking-method">{t('advanceMethod')}</label>
+                          <select
+                            id="booking-method"
+                            className="form-select"
+                            value={form.advance_method}
+                            onChange={(e) => setForm({ ...form, advance_method: e.target.value })}
+                            required
+                          >
+                            <option value="cash">{t('cash')}</option>
+                            <option value="card">{t('card')}</option>
+                          </select>
+                        </div>
+                      </>
+                    )}
                     <div className="col-md-6">
                       <label className="form-label" htmlFor="booking-status">{t('status')}</label>
                       <select
@@ -541,9 +621,9 @@ function Bookings() {
                         required
                       >
                         <option value="pending">{t('pendingStatus')}</option>
-                        <option value="confirmed" disabled={Number(form.advance_paid) < advanceDue}>{t('confirmed')}</option>
+                        <option value="confirmed" disabled={collectAdvance && Number(form.advance_paid) < advanceDue}>{t('confirmed')}</option>
                       </select>
-                      <div className="form-text">{t('confirmNeedsAdvance')}</div>
+                      {collectAdvance && <div className="form-text">{t('confirmNeedsAdvance')}</div>}
                     </div>
                     {selectedResource?.booking_mode === 'shared' && (
                       <div className="col-md-6 d-flex align-items-end">
@@ -594,7 +674,7 @@ function Bookings() {
                 </div>
                 <div className="modal-footer">
                   <button type="button" className="btn btn-outline-secondary" onClick={() => setShowModal(false)}>{t('Cancel')}</button>
-                  <button type="submit" className="btn btn-primary">{t('saveBooking')}</button>
+                  <button type="submit" className="btn btn-primary" disabled={timeBlocked || !openTimes.length}>{t('saveBooking')}</button>
                 </div>
               </form>
             </div>

@@ -764,7 +764,8 @@ body {
   overflow: auto;
 }
 
-.app-shell:not(.pos-app-shell) .content:has(.table-page) {
+.app-shell:not(.pos-app-shell) .content:has(.table-page),
+.app-shell:not(.pos-app-shell) .content:has(.bookings-page) {
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -4111,6 +4112,16 @@ body {
   color: #ea5455;
 }
 
+.session-start {
+  margin-left: auto;
+  text-align: right;
+}
+
+.session-clock.is-start {
+  color: var(--dreams-orange-dark);
+  font-size: 1.55rem;
+}
+
 .session-meta {
   margin: 0;
   color: var(--dreams-text-muted);
@@ -4315,11 +4326,19 @@ body {
   color: #fff;
 }
 
+.bookings-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .bkcal {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 11rem);
-  min-height: 28rem;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   background: var(--dreams-surface);
   border: 1px solid var(--dreams-border);
@@ -4401,6 +4420,10 @@ body {
   min-height: 0;
 }
 
+.bkcal-scroll.is-fit {
+  overflow: hidden;
+}
+
 .bkcal-scroll.is-loading {
   opacity: 0.72;
 }
@@ -4408,7 +4431,9 @@ body {
 .bkcal-month {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  min-height: 100%;
+  grid-template-rows: auto repeat(var(--bkcal-weeks, 5), minmax(0, 1fr));
+  height: 100%;
+  min-height: 0;
 }
 
 .bkcal-dow,
@@ -4435,13 +4460,19 @@ body {
 
 .bkcal-day {
   position: relative;
-  min-height: 7.25rem;
+  min-height: 0;
+  overflow: hidden;
   padding: 0.3rem;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 0.2rem;
   background: var(--dreams-surface);
+}
+
+.bkcal-day.is-open {
+  overflow: visible;
+  z-index: 4;
 }
 
 .bkcal-day.is-out {
@@ -4544,6 +4575,11 @@ body {
 }
 
 .bkcal-overflow {
+  position: absolute;
+  left: 0.3rem;
+  right: 0.3rem;
+  top: 1.9rem;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
@@ -4554,6 +4590,18 @@ body {
   border: 1px solid var(--dreams-border);
   border-radius: 0.5rem;
   box-shadow: var(--shadow-card);
+}
+
+.bkcal-day.is-late .bkcal-overflow {
+  top: auto;
+  bottom: 0.3rem;
+}
+
+.bkcal-week {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
 
 .bkcal-week-head,
@@ -4589,6 +4637,8 @@ body {
 
 .bkcal-week-body {
   position: relative;
+  flex: 1;
+  min-height: 0;
 }
 
 .bkcal-hours {
@@ -4694,6 +4744,7 @@ body {
 .bkcal-legend {
   display: flex;
   flex-wrap: wrap;
+  flex-shrink: 0;
   gap: 0.75rem 1rem;
   padding: 0.65rem 1rem;
   border-top: 1px solid var(--dreams-border);

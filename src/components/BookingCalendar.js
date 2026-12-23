@@ -1,10 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { localDate, timeLabel } from '../utils/bookingTime';
 import {
-  HOUR_PX,
   defaultMinutes,
   gridWindow,
   layoutDayEvents,
@@ -46,7 +45,6 @@ function BookingCalendar({
 }) {
   const { t, i18n } = useTranslation();
   const { term } = useAuth();
-  const scrollRef = useRef(null);
   const [now, setNow] = useState(() => new Date());
   const [openDay, setOpenDay] = useState(null);
   const bookings = useMemo(() => withSharedFill(rawBookings, resources), [rawBookings, resources]);
@@ -66,23 +64,6 @@ function BookingCalendar({
   useEffect(() => {
     setOpenDay(null);
   }, [anchor, view]);
-
-  useEffect(() => {
-    if (!scrollRef.current) return;
-    if (view !== 'week' || !grid) {
-      scrollRef.current.scrollTop = 0;
-      delete scrollRef.current.dataset.scrolled;
-      return;
-    }
-    const key = `${bounds.from}:${grid.start}`;
-    if (scrollRef.current.dataset.scrolled === key) return;
-    scrollRef.current.dataset.scrolled = key;
-    const clock = new Date();
-    const todayIso = localDate(clock);
-    const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
-    const focus = todayIso >= bounds.from && todayIso <= bounds.to ? nowMinutes : grid.start;
-    scrollRef.current.scrollTop = Math.max(0, ((focus - grid.start) / 60) * HOUR_PX - 48);
-  }, [view, bounds.from, bounds.to, grid]);
 
   const move = (direction) => onAnchorChange(shiftAnchor(anchor, view, direction));
 
@@ -117,7 +98,7 @@ function BookingCalendar({
 
       {children}
 
-      <div className={`bkcal-scroll${loading ? ' is-loading' : ''}`} ref={scrollRef}>
+      <div className={`bkcal-scroll is-fit${loading ? ' is-loading' : ''}`}>
         {view === 'month' ? (
           <MonthView
             days={bounds.days}
@@ -187,21 +168,23 @@ function MonthView({
   const { t } = useTranslation();
   const anchorDate = parseDate(anchor);
   const headers = days.slice(0, 7);
+  const weeks = Math.max(1, Math.round(days.length / 7));
 
   return (
-    <div className="bkcal-month" role="grid">
+    <div className="bkcal-month" role="grid" style={{ '--bkcal-weeks': weeks }}>
       {headers.map((day) => (
         <div key={localDate(day)} className="bkcal-dow" role="columnheader">
           {day.toLocaleDateString(locale, { weekday: 'short' })}
         </div>
       ))}
-      {days.map((day) => {
+      {days.map((day, index) => {
         const iso = localDate(day);
         const events = dayEvents(bookings, iso);
         const limit = events.length > 3 ? 2 : events.length;
         const shown = events.slice(0, limit);
         const hidden = events.slice(limit);
         const outside = day.getMonth() !== anchorDate.getMonth();
+        const late = Math.floor(index / 7) >= weeks - 2;
         return (
           <div
             key={iso}
@@ -209,6 +192,8 @@ function MonthView({
               'bkcal-day',
               outside ? 'is-out' : '',
               iso === today ? 'is-today' : '',
+              openDay === iso ? 'is-open' : '',
+              late ? 'is-late' : '',
             ].filter(Boolean).join(' ')}
             role="gridcell"
             title={t('doubleClickNew')}
@@ -291,7 +276,8 @@ function WeekView({
 }) {
   const { t } = useTranslation();
   if (!grid) return null;
-  const height = ((grid.end - grid.start) / 60) * HOUR_PX;
+  const span = Math.max(grid.end - grid.start, 60);
+  const topPct = (minutes) => `${((minutes - grid.start) / span) * 100}%`;
   const hours = [];
   for (let minutes = grid.start; minutes <= grid.end; minutes += 60) hours.push(minutes);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -311,10 +297,10 @@ function WeekView({
           );
         })}
       </div>
-      <div className="bkcal-week-body" style={{ height }}>
+      <div className="bkcal-week-body">
         <div className="bkcal-hours">
           {hours.filter((minutes) => minutes < grid.end).map((minutes) => (
-            <span key={minutes} className="bkcal-hour" style={{ top: ((minutes - grid.start) / 60) * HOUR_PX }}>
+            <span key={minutes} className="bkcal-hour" style={{ top: topPct(minutes) }}>
               {timeLabel(minutes)}
             </span>
           ))}
@@ -328,14 +314,14 @@ function WeekView({
                 <span
                   key={minutes}
                   className="bkcal-line"
-                  style={{ top: ((minutes - grid.start) / 60) * HOUR_PX }}
+                  style={{ top: topPct(minutes) }}
                 />
               ))}
               {hours.filter((minutes) => minutes < grid.end).map((minutes) => (
                 <span
                   key={`half-${minutes}`}
                   className="bkcal-line is-half"
-                  style={{ top: ((minutes - grid.start) / 60) * HOUR_PX + HOUR_PX / 2 }}
+                  style={{ top: topPct(minutes + 30) }}
                 />
               ))}
               <div
@@ -344,7 +330,7 @@ function WeekView({
                 onDoubleClick={(event) => {
                   const rect = event.currentTarget.getBoundingClientRect();
                   const offset = event.clientY - rect.top;
-                  const raw = grid.start + (offset / HOUR_PX) * 60;
+                  const raw = grid.start + (offset / Math.max(rect.height, 1)) * span;
                   const snapped = Math.floor(raw / 30) * 30;
                   const minutes = Math.min(grid.end - 30, Math.max(grid.start, snapped));
                   onCreate(iso, minutes);
@@ -356,6 +342,7 @@ function WeekView({
                   entry={entry}
                   resources={resources}
                   windowStart={grid.start}
+                  windowSpan={span}
                   selected={String(selectedId) === String(entry.booking.id)}
                   onSelect={onSelect}
                 />
@@ -364,7 +351,7 @@ function WeekView({
           );
         })}
         {showNow && (
-          <div className="bkcal-now" style={{ top: ((nowMinutes - grid.start) / 60) * HOUR_PX }} />
+          <div className="bkcal-now" style={{ top: topPct(nowMinutes) }} />
         )}
       </div>
     </div>
@@ -403,13 +390,15 @@ function EventChip({ entry, resources, selected, compact, onSelect }) {
   );
 }
 
-function EventBlock({ entry, resources, windowStart, selected, onSelect }) {
+function EventBlock({ entry, resources, windowStart, windowSpan, selected, onSelect }) {
   const { t } = useTranslation();
   const color = resourceColor(resources, entry.booking.resource_id);
   const name = entry.booking.customer_name || entry.booking.package_name || t('walkIn');
   const endLabel = entry.end >= 24 * 60 ? '24:00' : timeLabel(entry.end);
   const fill = fillLabel(entry.booking, t);
   const fillFull = entry.booking.fill && entry.booking.fill.used >= entry.booking.fill.capacity;
+  const top = ((entry.start - windowStart) / windowSpan) * 100;
+  const height = Math.max(((entry.end - entry.start) / windowSpan) * 100, 3);
   return (
     <button
       type="button"
@@ -420,8 +409,8 @@ function EventBlock({ entry, resources, windowStart, selected, onSelect }) {
         entry.booking.badge ? `is-${entry.booking.badge}` : '',
       ].filter(Boolean).join(' ')}
       style={{
-        top: ((entry.start - windowStart) / 60) * HOUR_PX + 1,
-        height: Math.max(((entry.end - entry.start) / 60) * HOUR_PX - 3, 22),
+        top: `calc(${top}% + 1px)`,
+        height: `max(calc(${height}% - 3px), 18px)`,
         left: `calc(${(entry.col / entry.cols) * 100}% + 3px)`,
         width: `calc(${100 / entry.cols}% - 6px)`,
         '--chip-bg': color.bg,

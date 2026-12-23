@@ -10,13 +10,15 @@ import { useAuth } from '../contexts/AuthContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { useBusinessName, useTenantSettings } from '../contexts/TenantSettingsContext';
 import { bookingService, itemService, packageService, promotionService, resourceService } from '../services';
-import { localDate, toOffsetIso } from '../utils/bookingTime';
+import { localDate, timeLabel, toOffsetIso } from '../utils/bookingTime';
+import { wallParts } from '../utils/bookingCalendar';
+import { occupancy, walkInWindow } from '../utils/floorCapacity';
 import { cancelChargeRequired, cancelGraceMinutes } from '../utils/cancelGrace';
 import { checkinPrintJob } from '../utils/checkinTicket';
 import { checkoutLines } from '../utils/sessionBill';
 import { applyPackagePrice } from '../utils/promotions';
 
-const OPEN = new Set(['reserved', 'checked_in']);
+const OPEN = new Set(['pending', 'reserved', 'checked_in']);
 
 function clockLeft(endsAt, now) {
   const ms = Date.parse(endsAt) - now;
@@ -32,6 +34,11 @@ function clockLeft(endsAt, now) {
 
 function sessionCode(booking) {
   return booking.checkin_code || String(booking.id).slice(-4);
+}
+
+function bookedStart(booking) {
+  const start = wallParts(booking?.starts_at);
+  return start ? timeLabel(start.minutes) : '';
 }
 
 function cartFromAddOns(addOns) {
@@ -199,8 +206,10 @@ function FloorBoard() {
     const playing = here.filter((booking) => booking.status === 'checked_in');
     const arriving = here.filter((booking) => booking.status === 'reserved' || booking.status === 'pending');
     const inside = playing.reduce((sum, booking) => sum + (Number(booking.people) || 0), 0);
-    return { resource, playing, arriving, inside };
-  }), [resources, rows]);
+    const bookedAhead = arriving.reduce((sum, booking) => sum + (Number(booking.people) || 0), 0);
+    const heldNow = occupancy(here, resource, now, now + 1, now);
+    return { resource, playing, arriving, inside, bookedAhead, heldNow };
+  }), [resources, rows, now]);
 
   if (!ready) return <AdminLoading />;
 
@@ -213,7 +222,7 @@ function FloorBoard() {
       <AdminAlerts success={success} error={error} onClearSuccess={() => setSuccess('')} onClearError={() => setError('')} />
 
       {lanes.length === 0 && <p className="text-muted">{t('noCheckInResources')}</p>}
-      {lanes.map(({ resource, playing, arriving, inside }) => (
+      {lanes.map(({ resource, playing, arriving, inside, bookedAhead, heldNow }) => (
         <section key={resource.id} className="floor-lane" aria-label={resource.name}>
           <header className="floor-lane-head">
             <div>
@@ -226,6 +235,12 @@ function FloorBoard() {
                   people: peopleWord,
                 })}
               </p>
+              {bookedAhead > 0 && (
+                <p>
+                  {t('bookedAhead', { count: bookedAhead, people: peopleWord })}
+                  {heldNow.held > inside ? ` · ${t('placesHeld', { count: heldNow.held, capacity: heldNow.capacity || resource.capacity, people: peopleWord })}` : ''}
+                </p>
+              )}
             </div>
             <div className="d-flex gap-2">
               <button type="button" className="btn btn-success" onClick={() => setCheckInFor(resource)}>
@@ -279,7 +294,9 @@ function FloorBoard() {
                 </article>
               );
             })}
-            {arriving.map((booking) => (
+            {arriving.map((booking) => {
+              const start = bookedStart(booking);
+              return (
               <article key={booking.id} className="session-card is-arriving">
                 <div className="session-card-top">
                   <span className="session-code-label">{t('checkinTicket')}</span>
@@ -287,6 +304,12 @@ function FloorBoard() {
                 </div>
                 <div className="session-card-highlights">
                   <span className="session-code">{sessionCode(booking)}</span>
+                  {start && (
+                    <div className="session-start">
+                      <span className="session-code-label">{t('starts')}</span>
+                      <div className="session-clock is-start">{start}</div>
+                    </div>
+                  )}
                 </div>
                 <strong className="session-guest">{booking.customer_name || t('walkIn')}</strong>
                 <p className="session-meta">{booking.package_name} · {booking.people} {peopleWord}</p>
@@ -299,7 +322,8 @@ function FloorBoard() {
                   {t('checkIn')}
                 </button>
               </article>
-            ))}
+              );
+            })}
           </div>
         </section>
       ))}
@@ -307,9 +331,12 @@ function FloorBoard() {
       {checkInFor && (
         <CheckInModal
           resource={checkInFor}
+          bookings={rows}
+          now={now}
           packages={packages.filter((pkg) => !(pkg.resource_ids || []).length || (pkg.resource_ids || []).map(String).includes(String(checkInFor.id)))}
           promotions={promotions}
           formatMoney={formatMoney}
+          peopleWord={peopleWord}
           onClose={() => setCheckInFor(null)}
           onSaved={async (booking) => {
             setCheckInFor(null);
@@ -435,7 +462,7 @@ function FloorBoard() {
   );
 }
 
-function CheckInModal({ resource, packages, promotions, formatMoney, onClose, onSaved, onError }) {
+function CheckInModal({ resource, bookings, now, packages, promotions, formatMoney, peopleWord, onClose, onSaved, onError }) {
   const { t } = useTranslation();
   const [packageId, setPackageId] = useState(packages[0] ? String(packages[0].id) : '');
   const [people, setPeople] = useState('1');
@@ -445,9 +472,17 @@ function CheckInModal({ resource, packages, promotions, formatMoney, onClose, on
   const [formError, setFormError] = useState('');
   const selected = packages.find((pkg) => String(pkg.id) === packageId);
   const questions = selected?.questions || [];
+  const session = walkInWindow(now, selected?.base_minutes || 60);
+  const places = occupancy(bookings, resource, session.from, session.to, now);
+  const requested = selected?.book_whole ? (places.capacity || Number(people) || 1) : Number(people);
+  const blocked = places.remaining < 1 || requested > places.remaining;
 
   const save = async (event) => {
     event.preventDefault();
+    if (blocked) {
+      setFormError(t('walkInHeld', { count: places.remaining, people: peopleWord }));
+      return;
+    }
     setSaving(true);
     setFormError('');
     try {
@@ -481,6 +516,15 @@ function CheckInModal({ resource, packages, promotions, formatMoney, onClose, on
           <div className="modal-body">
             {formError && <div className="alert alert-danger py-2">{formError}</div>}
             {!packages.length && <p className="text-muted">{t('noPackages')}</p>}
+            {packages.length > 0 && (
+              <p className={`small ${blocked ? 'text-danger' : 'text-muted'}`}>
+                {t('walkInPlacesLeft', {
+                  count: places.remaining,
+                  capacity: places.capacity || resource.capacity,
+                  people: peopleWord,
+                })}
+              </p>
+            )}
             <label className="form-label" htmlFor="floor-package">{t('package')}</label>
             <select id="floor-package" className="form-select mb-3" value={packageId} onChange={(e) => { setPackageId(e.target.value); setAnswers({}); }} required>
               {packages.map((pkg) => {
@@ -493,7 +537,7 @@ function CheckInModal({ resource, packages, promotions, formatMoney, onClose, on
             </select>
             {selected?.book_whole && <p className="small text-muted">{t('bookWholeHelp')}</p>}
             <label className="form-label" htmlFor="floor-people">{t('people')}</label>
-            <input id="floor-people" type="number" min="1" className="form-control mb-3" value={people} onChange={(e) => setPeople(e.target.value)} required />
+            <input id="floor-people" type="number" min="1" max={Math.max(1, places.remaining)} className="form-control mb-3" value={people} onChange={(e) => setPeople(e.target.value)} required />
             <label className="form-label" htmlFor="floor-guest">{t('guestName')}</label>
             <input id="floor-guest" className="form-control mb-3" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
             {questions.map((question) => (
@@ -513,7 +557,7 @@ function CheckInModal({ resource, packages, promotions, formatMoney, onClose, on
           </div>
           <div className="modal-footer">
             <button type="button" className="btn btn-outline-secondary" onClick={onClose}>{t('Cancel')}</button>
-            <button type="submit" className="btn btn-success" disabled={saving || !packageId}>{t('checkIn')}</button>
+            <button type="submit" className="btn btn-success" disabled={saving || !packageId || blocked}>{t('checkIn')}</button>
           </div>
         </form>
       </div>

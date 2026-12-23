@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { saleService } from '../services';
+import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/TenantSettingsContext';
 import { formatOrderId } from '../utils/orderId';
 import PaginationBar from '../components/PaginationBar';
@@ -37,27 +38,31 @@ const STATS_TAB_KEYS = [
   { id: 'overall', labelKey: 'overallStatistics' },
 ];
 
-const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t }) => (
+const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t, showInstallments }) => (
   <div className="row g-3">
-    <div className="col-12 col-sm-6 col-xl-3">
-      <MetricCard
-        label={t('downPayments')}
-        value={formatMoney(summary?.down_payment_income || 0)}
-        sub={t('subInstallmentDownPayments')}
-        variant="metric-blue"
-        icon="bi-cash-stack"
-      />
-    </div>
-    <div className="col-12 col-sm-6 col-xl-3">
-      <MetricCard
-        label={t('installmentCollections')}
-        value={formatMoney(summary?.installment_income || 0)}
-        sub={collectionsSub}
-        variant="metric-teal"
-        icon="bi-calendar-check"
-      />
-    </div>
-    <div className="col-12 col-sm-6 col-xl-3">
+    {showInstallments && (
+      <div className="col-12 col-sm-6 col-xl-3">
+        <MetricCard
+          label={t('downPayments')}
+          value={formatMoney(summary?.down_payment_income || 0)}
+          sub={t('subInstallmentDownPayments')}
+          variant="metric-blue"
+          icon="bi-cash-stack"
+        />
+      </div>
+    )}
+    {showInstallments && (
+      <div className="col-12 col-sm-6 col-xl-3">
+        <MetricCard
+          label={t('installmentCollections')}
+          value={formatMoney(summary?.installment_income || 0)}
+          sub={collectionsSub}
+          variant="metric-teal"
+          icon="bi-calendar-check"
+        />
+      </div>
+    )}
+    <div className={`col-12 col-sm-6 ${showInstallments ? 'col-xl-3' : 'col-xl-6'}`}>
       <MetricCard
         label={t('totalActualIncome')}
         value={formatMoney(actualIncome(summary))}
@@ -66,7 +71,7 @@ const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t }) => (
         icon="bi-graph-up-arrow"
       />
     </div>
-    <div className="col-12 col-sm-6 col-xl-3">
+    <div className={`col-12 col-sm-6 ${showInstallments ? 'col-xl-3' : 'col-xl-6'}`}>
       <MetricCard
         label={t('widgetCashProfit')}
         value={formatMoney(summary?.total_profit || 0)}
@@ -80,7 +85,9 @@ const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t }) => (
 
 const SalesReport = () => {
   const { t } = useTranslation();
+  const { hasModule } = useAuth();
   const { formatMoney } = useCurrency();
+  const showInstallments = hasModule('installments');
   const [allSales, setAllSales] = useState([]);
   const [returns, setReturns] = useState([]);
   const [overallSummary, setOverallSummary] = useState(null);
@@ -323,6 +330,7 @@ const SalesReport = () => {
             formatMoney={formatMoney}
             collectionsSub={t('collectionsToday')}
             t={t}
+            showInstallments={showInstallments}
           />
         )}
 
@@ -332,6 +340,7 @@ const SalesReport = () => {
             formatMoney={formatMoney}
             collectionsSub={t('collectionsWeek')}
             t={t}
+            showInstallments={showInstallments}
           />
         )}
 
@@ -341,6 +350,7 @@ const SalesReport = () => {
             formatMoney={formatMoney}
             collectionsSub={t('collectionsMonth')}
             t={t}
+            showInstallments={showInstallments}
           />
         )}
 
