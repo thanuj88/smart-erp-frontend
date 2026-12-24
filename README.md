@@ -82,7 +82,7 @@ The app opens at [http://localhost:3000](http://localhost:3000).
 | Variable | Purpose |
 | --- | --- |
 | `REACT_APP_API_URL` | API base, default `http://localhost:5000/api` |
-| `REACT_APP_RECAPTCHA_SITE_KEY` | reCAPTCHA v2 site key. Leave empty in local development |
+| `REACT_APP_RECAPTCHA_SITE_KEY` | reCAPTCHA v3 site key. Leave empty in local development |
 
 ### Demo store
 

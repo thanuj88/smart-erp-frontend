@@ -13,6 +13,7 @@ import {
 import { useConfirm } from '../contexts/ConfirmContext';
 import PaginationBar from '../components/PaginationBar';
 import { usePagination } from '../hooks/usePagination';
+import './Categories.css';
 
 function Categories() {
   const { t } = useTranslation();
@@ -168,7 +169,7 @@ function Categories() {
       <div className="card table-panel">
         <div className="card-body p-0">
           {categories.length === 0 ? (
-            <div className="text-center py-5">
+            <div className="categories-empty py-5">
               <CategoryIcon name={DEFAULT_CATEGORY_ICON} size={48} className="text-muted mb-3" />
               <h5 className="text-muted">{t('No categories found')}</h5>
               <p className="text-muted mb-0">{t('Add your first category to get started!')}</p>
