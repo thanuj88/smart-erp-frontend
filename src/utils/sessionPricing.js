@@ -4,6 +4,13 @@ export function roundMoney(value) {
   return Math.round((Number(value) || 0) * 100) / 100;
 }
 
+export function extraPersonRate(basePrice, includedPeople, pricePerExtraPerson) {
+  const setRate = roundMoney(pricePerExtraPerson);
+  if (setRate > 0) return setRate;
+  const included = Math.max(1, Math.floor(Number(includedPeople) || 1));
+  return roundMoney((Number(basePrice) || 0) / included);
+}
+
 function instantMs(value) {
   if (value == null || value === '') return null;
   const ms = value instanceof Date ? value.getTime() : Date.parse(value);
@@ -23,7 +30,7 @@ export function priceSession({
   manualExtensions = 0,
 } = {}) {
   const base = roundMoney(basePrice);
-  const extraRate = roundMoney(pricePerExtraPerson);
+  const extraRate = extraPersonRate(base, includedPeople, pricePerExtraPerson);
   const blockPrice = roundMoney(extensionPrice);
   const extraPeople = Math.max(0, Math.floor(Number(people) || 0) - Math.floor(Number(includedPeople) || 0));
   const manual = Math.max(0, Math.floor(Number(manualExtensions) || 0));

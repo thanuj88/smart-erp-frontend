@@ -17,6 +17,8 @@ import { cancelChargeRequired, cancelGraceMinutes } from '../utils/cancelGrace';
 import { checkinPrintJob } from '../utils/checkinTicket';
 import { checkoutLines } from '../utils/sessionBill';
 import { applyPackagePrice } from '../utils/promotions';
+import { packageSoldOnResource } from '../utils/packageResources';
+import { priceSession } from '../utils/sessionPricing';
 
 const OPEN = new Set(['pending', 'reserved', 'checked_in']);
 
@@ -333,7 +335,7 @@ function FloorBoard() {
           resource={checkInFor}
           bookings={rows}
           now={now}
-          packages={packages.filter((pkg) => !(pkg.resource_ids || []).length || (pkg.resource_ids || []).map(String).includes(String(checkInFor.id)))}
+          packages={packages.filter((pkg) => packageSoldOnResource(pkg, checkInFor.id, resources))}
           promotions={promotions}
           formatMoney={formatMoney}
           peopleWord={peopleWord}
@@ -471,6 +473,16 @@ function CheckInModal({ resource, bookings, now, packages, promotions, formatMon
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const selected = packages.find((pkg) => String(pkg.id) === packageId);
+  const selectedPrice = selected ? applyPackagePrice(selected.base_price, selected.id, promotions) : null;
+  const priceFactor = selectedPrice?.listPrice > 0 ? selectedPrice.price / selectedPrice.listPrice : 1;
+  const quote = selected
+    ? priceSession({
+        basePrice: selectedPrice.price,
+        people: Number(people) || 1,
+        includedPeople: selected.included_people,
+        pricePerExtraPerson: (Number(selected.price_per_extra_person) || 0) * priceFactor,
+      })
+    : null;
   const questions = selected?.questions || [];
   const session = walkInWindow(now, selected?.base_minutes || 60);
   const places = occupancy(bookings, resource, session.from, session.to, now);
@@ -538,6 +550,7 @@ function CheckInModal({ resource, bookings, now, packages, promotions, formatMon
             {selected?.book_whole && <p className="small text-muted">{t('bookWholeHelp')}</p>}
             <label className="form-label" htmlFor="floor-people">{t('people')}</label>
             <input id="floor-people" type="number" min="1" max={Math.max(1, places.remaining)} className="form-control mb-3" value={people} onChange={(e) => setPeople(e.target.value)} required />
+            {quote && <p className="small text-muted">{t('charge')} {formatMoney(quote.charge)}</p>}
             <label className="form-label" htmlFor="floor-guest">{t('guestName')}</label>
             <input id="floor-guest" className="form-control mb-3" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
             {questions.map((question) => (
