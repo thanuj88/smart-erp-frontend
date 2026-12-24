@@ -39,8 +39,9 @@ CardGroup.propTypes = {
 
 /** Business family first, then the kind of venue for booking shops. */
 function BusinessTypePicker({ businessType, venueType, onChange, idPrefix = 'biz' }) {
+  const bookingSelected = businessType === 'booking';
   return (
-    <div className="biz-picker">
+    <div className={`biz-picker${bookingSelected ? ' is-booking' : ''}`}>
       <CardGroup
         name={`${idPrefix}-family`}
         legend="Business type"
@@ -48,15 +49,17 @@ function BusinessTypePicker({ businessType, venueType, onChange, idPrefix = 'biz
         value={businessType}
         onChange={(key) => onChange({ businessType: key, venueType: key === 'booking' ? venueType : '' })}
       />
-      {businessType === 'booking' && (
-        <CardGroup
-          name={`${idPrefix}-venue`}
-          legend="What kind of venue?"
-          options={VENUE_TYPES}
-          value={venueType}
-          compact
-          onChange={(key) => onChange({ businessType, venueType: key })}
-        />
+      {bookingSelected && (
+        <div className="biz-booking-drawer">
+          <CardGroup
+            name={`${idPrefix}-venue`}
+            legend="What kind of venue?"
+            options={VENUE_TYPES}
+            value={venueType}
+            compact
+            onChange={(key) => onChange({ businessType, venueType: key })}
+          />
+        </div>
       )}
     </div>
   );

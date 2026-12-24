@@ -1,12 +1,14 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 
 export const RECAPTCHA_SITE_KEY = process.env.REACT_APP_RECAPTCHA_SITE_KEY || '';
 
-const SCRIPT_SRC = 'https://www.google.com/recaptcha/api.js?render=explicit';
+const SCRIPT_SRC = RECAPTCHA_SITE_KEY
+  ? `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(RECAPTCHA_SITE_KEY)}`
+  : '';
 let scriptPromise = null;
 
 function loadRecaptcha() {
-  if (window.grecaptcha && window.grecaptcha.render) return Promise.resolve(window.grecaptcha);
+  if (window.grecaptcha && window.grecaptcha.execute) return Promise.resolve(window.grecaptcha);
   if (!scriptPromise) {
     scriptPromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
@@ -25,39 +27,29 @@ function loadRecaptcha() {
 }
 
 /**
- * Google reCAPTCHA checkbox. Renders nothing when REACT_APP_RECAPTCHA_SITE_KEY is not set.
- * `onToken` gets the token when solved and null when it expires or is reset.
- * Change `resetKey` to clear the widget (a token is single use).
+ * Get a reCAPTCHA v3 token for `action`. Returns undefined when no site key is configured
+ * (local development). Throws if the script or execute call fails.
  */
-const Captcha = ({ onToken, resetKey = 0 }) => {
-  const holder = useRef(null);
-  const widgetId = useRef(null);
-  const callback = useRef(onToken);
-  callback.current = onToken;
+export async function getCaptchaToken(action = 'submit') {
+  if (!RECAPTCHA_SITE_KEY) return undefined;
+  const grecaptcha = await loadRecaptcha();
+  const token = await grecaptcha.execute(RECAPTCHA_SITE_KEY, { action });
+  if (!token) throw new Error('Could not complete reCAPTCHA');
+  return token;
+}
 
+/**
+ * Loads reCAPTCHA v3 when REACT_APP_RECAPTCHA_SITE_KEY is set. Google draws the badge;
+ * this component renders nothing of its own. Tokens are fetched on submit via getCaptchaToken.
+ */
+const Captcha = () => {
   useEffect(() => {
-    if (!RECAPTCHA_SITE_KEY || !holder.current) return undefined;
-    let cancelled = false;
-    loadRecaptcha()
-      .then((grecaptcha) => {
-        if (cancelled || !holder.current) return;
-        holder.current.innerHTML = '';
-        widgetId.current = grecaptcha.render(holder.current, {
-          sitekey: RECAPTCHA_SITE_KEY,
-          callback: (token) => callback.current?.(token),
-          'expired-callback': () => callback.current?.(null),
-          'error-callback': () => callback.current?.(null),
-        });
-      })
-      .catch(() => callback.current?.(null));
-    return () => {
-      cancelled = true;
-      widgetId.current = null;
-    };
-  }, [resetKey]);
+    if (!RECAPTCHA_SITE_KEY) return undefined;
+    loadRecaptcha().catch(() => {});
+    return undefined;
+  }, []);
 
-  if (!RECAPTCHA_SITE_KEY) return null;
-  return <div ref={holder} className="my-3" />;
+  return null;
 };
 
 export default Captcha;

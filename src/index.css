@@ -2977,14 +2977,18 @@ body {
   min-height: 0;
   height: 100dvh;
   max-height: 100dvh;
-  padding: 0.5rem 1rem 0.25rem;
+  padding: 0.7rem 1rem 1.55rem;
   box-sizing: border-box;
   overflow: hidden;
 }
 
 .auth-page-inner--register {
   max-width: 920px;
+  width: 100%;
+  height: min(860px, calc(100dvh - 2.6rem));
   max-height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .auth-card {
@@ -2996,53 +3000,75 @@ body {
 }
 
 .auth-card--register {
-  padding: 0.85rem 2.25rem 0.75rem;
+  flex: 1 1 auto;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 1.05rem 1.85rem 0.95rem;
+  overflow: hidden;
 }
 
 .auth-card--register .auth-card-header {
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.35rem;
 }
 
 .auth-card--register .auth-logo-icon {
-  font-size: 1.45rem;
+  font-size: 1.55rem;
 }
 
 .auth-card--register .auth-logo-wordmark {
-  font-size: 1.4rem;
+  font-size: 1.5rem;
 }
 
 .auth-card--register .auth-title {
-  font-size: 1.15rem;
-  margin-bottom: 0.15rem;
+  font-size: 1.25rem;
+  margin-bottom: 0.2rem;
 }
 
 .auth-card--register .auth-label {
-  font-size: 0.82rem;
+  font-size: 0.86rem;
 }
 
 .auth-card--register .auth-register-field .form-label {
-  margin-bottom: 0.15rem;
+  margin-bottom: 0.3rem;
 }
 
 .auth-card--register .auth-input,
 .auth-card--register .auth-form .form-control.auth-input:not(.auth-input-wrap .auth-input),
 .auth-card--register .auth-input-wrap .auth-input {
-  min-height: 2.35rem;
-  padding-top: 0.3rem;
-  padding-bottom: 0.3rem;
-  font-size: 0.875rem;
+  min-height: 2.45rem;
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+  font-size: 0.9rem;
 }
 
 .auth-card--register .auth-btn-primary,
 .auth-card--register .auth-btn-google {
-  min-height: 2.35rem;
-  padding: 0.4rem 1rem;
-  font-size: 0.9rem;
+  min-height: 2.5rem;
+  padding: 0.45rem 1rem;
+  font-size: 0.92rem;
 }
 
 .auth-register-intro {
+  position: relative;
   text-align: center;
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.7rem;
+}
+
+.auth-register-intro.has-status .auth-title,
+.auth-register-intro.has-status .auth-register-subtitle {
+  visibility: hidden;
+}
+
+.auth-register-status {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  text-align: left;
+  z-index: 3;
 }
 
 .auth-register-subtitle {
@@ -3050,19 +3076,109 @@ body {
   max-width: 36rem;
   margin-left: auto;
   margin-right: auto;
-  font-size: 0.8rem;
-  line-height: 1.35;
+  font-size: 0.86rem;
+  line-height: 1.4;
 }
 
 .auth-register-form {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: 1.75rem;
-  row-gap: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  min-height: 0;
+}
+
+.auth-register-types {
+  margin-bottom: 0;
+}
+
+.auth-card--register .biz-picker {
+  gap: 0.85rem;
+}
+
+.auth-card--register .biz-picker-group legend {
+  font-size: 0.86rem;
+  margin-bottom: 0.4rem;
+}
+
+.auth-card--register .biz-picker-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  align-items: stretch;
+}
+
+.auth-card--register .biz-picker-grid.is-compact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.auth-card--register .biz-card {
+  min-height: 4.6rem;
+  height: 100%;
+  padding: 0.75rem 0.9rem;
+  gap: 0.65rem;
+  align-items: center;
+  background: #fff;
+}
+
+.auth-card--register .biz-card.is-selected {
+  background: #ffd19a;
+  background-color: #ffd19a;
+  border-color: var(--dreams-orange);
+  box-shadow: inset 0 0 0 1px var(--dreams-orange);
+}
+
+.auth-card--register .biz-booking-drawer .biz-card {
+  background: #fff;
+  background-color: #fff;
+}
+
+.auth-card--register .biz-booking-drawer .biz-card.is-selected {
+  background: #ff9f43;
+  background-color: #ff9f43;
+  border-color: #e8892e;
+  box-shadow: inset 0 0 0 1px #e8892e;
+}
+
+.auth-card--register .biz-booking-drawer .biz-card.is-selected .biz-card-title,
+.auth-card--register .biz-booking-drawer .biz-card.is-selected .biz-card-desc,
+.auth-card--register .biz-booking-drawer .biz-card.is-selected .biz-card-icon {
+  color: #1a1206;
+}
+
+.auth-card--register .biz-card.is-selected .biz-card-title {
+  color: #1a1206;
+}
+
+.auth-card--register .biz-card-icon {
+  font-size: 1.25rem;
+}
+
+.auth-card--register .biz-card-title {
+  font-size: 0.9rem;
+}
+
+.auth-card--register .biz-card-desc {
+  font-size: 0.74rem;
+  line-height: 1.3;
+}
+
+.auth-card--register .biz-picker-grid.is-compact .biz-card {
+  min-height: 4.35rem;
+}
+
+.auth-card--register .biz-picker-grid.is-compact .biz-card-desc {
+  display: block;
+}
+
+.auth-card--register .auth-register-types .form-text {
+  font-size: 0.75rem;
+  margin-top: 0.35rem;
 }
 
 .auth-register-field {
-  margin-bottom: 0.5rem;
+  margin-bottom: 0;
 }
 
 .auth-register-row {
@@ -3111,19 +3227,33 @@ body {
 }
 
 .auth-register-actions {
-  grid-column: 1 / -1;
-  margin-top: 0.1rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 1.75rem;
+  align-items: center;
+  margin-top: auto;
   margin-bottom: 0;
+  padding-top: 0.55rem;
+  flex-shrink: 0;
+}
+
+.auth-register-actions-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
 }
 
 .auth-register-footer-link {
-  margin: 0.45rem 0 0.35rem;
-  font-size: 0.85rem;
+  margin: 0;
+  padding: 0;
+  font-size: 0.88rem;
+  text-align: center;
+  flex-shrink: 0;
 }
 
-.auth-register-divider {
-  margin: 0.35rem 0;
-  font-size: 0.75rem;
+.auth-card--register .auth-btn-google {
+  flex-shrink: 0;
 }
 
 .auth-page--register .auth-copyright {
@@ -3135,6 +3265,85 @@ body {
   z-index: 2;
   font-size: 0.72rem;
   pointer-events: none;
+}
+
+@media (min-width: 992px) and (max-height: 820px) {
+  .auth-page--register {
+    padding: 0.45rem 1rem 1.35rem;
+  }
+
+  .auth-page-inner--register {
+    height: calc(100dvh - 2.1rem);
+  }
+
+  .auth-card--register {
+    padding: 0.65rem 1.6rem 0.55rem;
+  }
+
+  .auth-card--register .auth-card-header {
+    margin-bottom: 0.15rem;
+  }
+
+  .auth-register-intro {
+    margin-bottom: 0.35rem;
+  }
+
+  .auth-card--register .auth-title {
+    font-size: 1.12rem;
+  }
+
+  .auth-register-form {
+    gap: 0.4rem;
+  }
+
+  .auth-card--register .biz-picker {
+    gap: 0.45rem;
+  }
+
+  .auth-card--register .biz-card {
+    min-height: 3.35rem;
+    padding: 0.45rem 0.7rem;
+  }
+
+  .auth-card--register .biz-picker-grid.is-compact .biz-card {
+    min-height: 2.7rem;
+  }
+
+  .auth-card--register .biz-picker-grid.is-compact .biz-card-desc {
+    display: none;
+  }
+
+  .auth-card--register .auth-input,
+  .auth-card--register .auth-form .form-control.auth-input:not(.auth-input-wrap .auth-input),
+  .auth-card--register .auth-input-wrap .auth-input {
+    min-height: 2.15rem;
+    padding-top: 0.28rem;
+    padding-bottom: 0.28rem;
+  }
+
+  .auth-card--register .auth-btn-primary,
+  .auth-card--register .auth-btn-google {
+    min-height: 2.2rem;
+    padding: 0.32rem 1rem;
+  }
+
+  .auth-register-actions {
+    padding-top: 0.3rem;
+  }
+
+  .auth-register-actions-primary {
+    gap: 0.3rem;
+  }
+}
+
+@media (min-width: 992px) and (max-height: 740px) {
+  .auth-page--register {
+    padding-bottom: 0.25rem;
+  }
+
+  .auth-page--register .auth-copyright {
+    display: none;
+  }
 }
 
 /* Auth — simple pages (forgot / reset / verify) */
@@ -3182,6 +3391,7 @@ body {
     flex: none;
     min-height: auto;
     max-height: none;
+    height: auto;
     overflow: visible;
     padding: 1.25rem 1.25rem 1rem;
     width: 100%;
@@ -3208,13 +3418,22 @@ body {
     right: 0.85rem;
   }
 
-  .auth-register-form,
-  .auth-register-row {
+  .auth-register-row,
+  .auth-register-actions {
     grid-template-columns: 1fr;
+  }
+
+  .auth-register-actions {
+    row-gap: 0.75rem;
+  }
+
+  .auth-card--register .biz-picker-grid.is-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .auth-page-inner--register {
     max-width: 100%;
+    height: auto;
   }
 
   .auth-input,
@@ -3591,6 +3810,10 @@ body {
   margin-bottom: 1rem;
 }
 
+.auth-card--register .auth-alert {
+  margin-bottom: 0;
+}
+
 .auth-copyright {
   text-align: center;
   font-size: 0.8rem;
@@ -3914,6 +4137,53 @@ body {
   gap: 0.85rem;
 }
 
+.biz-picker.is-booking {
+  gap: 0;
+}
+
+.biz-picker.is-booking > .biz-picker-group {
+  margin-bottom: 0;
+}
+
+.biz-picker.is-booking .biz-picker-grid > .biz-card:nth-child(2).is-selected {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-color: #ffd19a;
+  position: relative;
+  z-index: 1;
+}
+
+.biz-booking-drawer {
+  margin-top: -1px;
+  padding: 0.8rem 0.85rem 0.9rem;
+  background: #ffd19a;
+  border: 1px solid var(--dreams-orange);
+  border-radius: 0.75rem;
+  border-top-right-radius: 0;
+}
+
+.biz-booking-drawer .biz-picker-group legend {
+  color: #1a1206;
+}
+
+.biz-booking-drawer .biz-card {
+  background: #fff;
+  background-color: #fff;
+}
+
+.biz-booking-drawer .biz-card.is-selected {
+  background: #ff9f43;
+  background-color: #ff9f43;
+  border-color: #c56d12;
+  box-shadow: inset 0 0 0 1px #c56d12;
+}
+
+.biz-booking-drawer .biz-card.is-selected .biz-card-title,
+.biz-booking-drawer .biz-card.is-selected .biz-card-desc,
+.biz-booking-drawer .biz-card.is-selected .biz-card-icon {
+  color: #1a1206;
+}
+
 .biz-picker-group {
   margin: 0;
   padding: 0;
@@ -3961,7 +4231,8 @@ body {
 
 .biz-card.is-selected {
   border-color: var(--dreams-orange);
-  background: var(--dreams-orange-soft);
+  background: #ffd19a;
+  background-color: #ffd19a;
   box-shadow: inset 0 0 0 1px var(--dreams-orange);
 }
 
@@ -3990,12 +4261,23 @@ body {
   line-height: 1.3;
 }
 
+.biz-picker-grid.is-compact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .biz-picker-grid.is-compact .biz-card {
   padding: 0.6rem 0.7rem;
 }
 
+@media (max-width: 991px) {
+  .biz-picker-grid.is-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 480px) {
-  .biz-picker-grid {
+  .biz-picker-grid,
+  .biz-picker-grid.is-compact {
     grid-template-columns: 1fr;
   }
 }

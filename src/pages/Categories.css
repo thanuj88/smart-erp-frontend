@@ -132,13 +132,13 @@
 }
 
 /* Empty State */
-.text-center {
+.categories-empty {
   text-align: center;
   padding: 3rem;
   color: var(--color-text-secondary);
 }
 
-.text-center p {
+.categories-empty p {
   font-size: 1.1rem;
 }
 
