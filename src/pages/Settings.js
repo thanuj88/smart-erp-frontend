@@ -13,16 +13,18 @@ import { DEFAULT_RECEIPT, mergeReceipt, RECEIPT_PAPER_SIZES, getReceiptPaperSize
 import { resolveProductImageUrl } from '../utils/productImage';
 import { RECEIPT_LOGO, RECEIPT_LOGO_HINT, validateReceiptLogoFile } from '../utils/receiptLogo';
 import { useTranslation } from 'react-i18next';
+import { DISCOUNT_ROLE_FIELDS, emptyDiscountLimitForm, MAX_DISCOUNT_PERCENT } from '../utils/discountLimit';
 
 const TABS = [
   { id: 'store', labelKey: 'tabStoreDetails' },
   { id: 'currency', labelKey: 'tabCurrencyTax' },
+  { id: 'discounts', labelKey: 'tabDiscounts' },
   { id: 'receipt', labelKey: 'tabReceipt' },
 ];
 
 const Settings = () => {
   const { t } = useTranslation();
-  const { refreshUser } = useAuth();
+  const { refreshUser, hasModule, user } = useAuth();
   const { settings, reloadSettings, setSettings } = useTenantSettings();
   const logoInputRef = useRef(null);
   const [activeTab, setActiveTab] = useState('store');
@@ -32,6 +34,10 @@ const Settings = () => {
     countryCode: DEFAULT_COUNTRY_CODE,
     taxRate: '0',
     lowStockThreshold: '15',
+    discountLimits: emptyDiscountLimitForm(),
+    refundWindowDays: '30',
+    cashRefundApprovalThreshold: '0',
+    cancelGraceMinutes: '10',
     receipt: { ...DEFAULT_RECEIPT },
   });
   const [removeReceiptLogo, setRemoveReceiptLogo] = useState(false);
@@ -70,6 +76,18 @@ const Settings = () => {
       countryCode: settings.countryCode || DEFAULT_COUNTRY_CODE,
       taxRate: String(settings.taxRate ?? 0),
       lowStockThreshold: String(settings.lowStockThreshold ?? 15),
+      discountLimits: {
+        ...emptyDiscountLimitForm(),
+        ...Object.fromEntries(
+          DISCOUNT_ROLE_FIELDS.map(([role]) => [
+            role,
+            String(settings.discountLimits?.[role] ?? emptyDiscountLimitForm()[role]),
+          ])
+        ),
+      },
+      refundWindowDays: String(settings.refundWindowDays ?? 30),
+      cashRefundApprovalThreshold: String(settings.cashRefundApprovalThreshold ?? 0),
+      cancelGraceMinutes: String(settings.cancelGraceMinutes ?? 10),
       receipt: mergeReceipt(settings.receipt, settings.receiptFooter),
     });
     setRemoveReceiptLogo(false);
@@ -157,6 +175,16 @@ const Settings = () => {
         countryCode: formData.countryCode,
         taxRate: parseFloat(formData.taxRate) || 0,
         lowStockThreshold: parseInt(formData.lowStockThreshold, 10) || 0,
+        discountLimits: Object.fromEntries(
+          DISCOUNT_ROLE_FIELDS.map(([role]) => {
+            const n = parseFloat(formData.discountLimits?.[role]);
+            const value = Number.isFinite(n) ? Math.min(MAX_DISCOUNT_PERCENT, Math.max(0, n)) : 0;
+            return [role, value];
+          })
+        ),
+        refundWindowDays: Math.min(3650, Math.max(0, parseInt(formData.refundWindowDays, 10) || 0)),
+        cashRefundApprovalThreshold: Math.max(0, parseFloat(formData.cashRefundApprovalThreshold) || 0),
+        cancelGraceMinutes: Math.min(1440, Math.max(0, parseInt(formData.cancelGraceMinutes, 10) || 0)),
         receiptFooter: formData.receipt.footer,
         receipt: receiptPayload,
         removeReceiptLogo,
@@ -224,6 +252,29 @@ const Settings = () => {
                     onChange={handleChange}
                   />
                 </div>
+                {user?.businessType === 'booking' && (
+                  <div className="col-12">
+                    <label className="form-check">
+                      <input
+                        type="checkbox"
+                        className="form-check-input"
+                        checked={hasModule('inventory')}
+                        onChange={async (event) => {
+                          setError('');
+                          try {
+                            await settingsService.updateModules(event.target.checked ? ['inventory'] : []);
+                            await refreshUser();
+                            setSuccess(event.target.checked ? t('stockItemsOn') : t('stockItemsOff'));
+                          } catch (err) {
+                            setError(err.response?.data?.error || t('settingsSaveFailed'));
+                          }
+                        }}
+                      />
+                      <span className="form-check-label">{t('sellStockItems')}</span>
+                    </label>
+                    <div className="form-text">{t('sellStockItemsHelp')}</div>
+                  </div>
+                )}
                 <div className="col-md-6">
                   <label htmlFor="settings-country" className="form-label fw-semibold">
                     {t('country')}
@@ -256,6 +307,25 @@ const Settings = () => {
                     min="0"
                   />
                 </div>
+                {user?.businessType === 'booking' && (
+                  <div className="col-md-6">
+                    <label htmlFor="settings-cancel-grace" className="form-label fw-semibold">
+                      {t('cancelGraceMinutes')}
+                    </label>
+                    <input
+                      id="settings-cancel-grace"
+                      type="number"
+                      name="cancelGraceMinutes"
+                      className="form-control"
+                      value={formData.cancelGraceMinutes}
+                      onChange={handleChange}
+                      min="0"
+                      max="1440"
+                      step="1"
+                    />
+                    <div className="form-text">{t('cancelGraceMinutesHelp')}</div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -298,6 +368,69 @@ const Settings = () => {
                     onChange={handleChange}
                     min="0"
                     step="0.01"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'discounts' && (
+              <div className="row g-3">
+                <div className="col-12">
+                  <p className="text-muted small mb-0">{t('discountLimitsHelp')}</p>
+                </div>
+                {DISCOUNT_ROLE_FIELDS.map(([role, label]) => (
+                  <div className="col-md-4" key={role}>
+                    <label htmlFor={`discount-limit-${role}`} className="form-label fw-semibold">
+                      {label}
+                    </label>
+                    <input
+                      id={`discount-limit-${role}`}
+                      type="number"
+                      className="form-control"
+                      min="0"
+                      max={MAX_DISCOUNT_PERCENT}
+                      step="0.01"
+                      value={formData.discountLimits?.[role] ?? ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          discountLimits: { ...prev.discountLimits, [role]: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                ))}
+                <div className="col-12 mt-2">
+                  <h2 className="h6 mb-1">{t('refundControls')}</h2>
+                  <p className="text-muted small mb-0">{t('refundControlsHelp')}</p>
+                </div>
+                <div className="col-md-4">
+                  <label htmlFor="refund-window-days" className="form-label fw-semibold">
+                    {t('refundWindowDays')}
+                  </label>
+                  <input
+                    id="refund-window-days"
+                    type="number"
+                    className="form-control"
+                    min="0"
+                    max="3650"
+                    step="1"
+                    value={formData.refundWindowDays}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, refundWindowDays: e.target.value }))}
+                  />
+                </div>
+                <div className="col-md-4">
+                  <label htmlFor="cash-refund-threshold" className="form-label fw-semibold">
+                    {t('cashRefundApproval')}
+                  </label>
+                  <input
+                    id="cash-refund-threshold"
+                    type="number"
+                    className="form-control"
+                    min="0"
+                    step="0.01"
+                    value={formData.cashRefundApprovalThreshold}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, cashRefundApprovalThreshold: e.target.value }))}
                   />
                 </div>
               </div>

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
+import BusinessTypePicker from '../components/BusinessTypePicker';
+import Captcha, { getCaptchaToken } from '../components/Captcha';
 import { APP_CONFIG } from '../config/app';
 import { authService } from '../services';
 import useAuthBodyClass from '../hooks/useAuthBodyClass';
@@ -25,8 +27,11 @@ const Register = () => {
     confirmPassword: '',
     country: DEFAULT_COUNTRY_CODE,
     phone: '',
+    businessType: 'retail',
+    venueType: '',
   });
   const [success, setSuccess] = useState('');
+  const [verifyUrl, setVerifyUrl] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [phoneError, setPhoneError] = useState('');
@@ -75,6 +80,10 @@ const Register = () => {
       setError('Business name is required.');
       return;
     }
+    if (form.businessType === 'booking' && !form.venueType) {
+      setError('Choose the kind of venue.');
+      return;
+    }
     const nextPhoneError = phoneValidationMessage(form.phone, form.country);
     if (nextPhoneError) {
       setPhoneError(nextPhoneError);
@@ -83,6 +92,13 @@ const Register = () => {
     }
     setLoading(true);
     try {
+      let captchaToken;
+      try {
+        captchaToken = await getCaptchaToken('register');
+      } catch {
+        setError('Could not verify reCAPTCHA. Please try again.');
+        return;
+      }
       const result = await authService.register({
         fullName: form.fullName,
         email: form.email,
@@ -90,9 +106,16 @@ const Register = () => {
         password: form.password,
         country: form.country,
         phone: toE164(form.phone, form.country),
+        captchaToken,
+        businessType: form.businessType,
+        venueType: form.businessType === 'booking' ? form.venueType : undefined,
       });
       setSuccess(result.message);
-      setTimeout(() => navigate('/login', { state: { registered: true } }), 2000);
+      if (result.verifyUrl) {
+        setVerifyUrl(result.verifyUrl);
+      } else {
+        setTimeout(() => navigate('/login', { state: { registered: true } }), 2000);
+      }
     } catch (err) {
       setError(err.response?.data?.error || 'Registration failed.');
     } finally {
@@ -115,56 +138,69 @@ const Register = () => {
 
   return (
     <AuthLayout variant="register">
-      <div className="auth-register-intro">
+      <div className={`auth-register-intro${success || error ? ' has-status' : ''}`}>
         <h1 className="auth-title">Create Account</h1>
         <p className="auth-subtitle auth-register-subtitle">
           Join {APP_CONFIG.name} to manage inventory, sales, and your store in one place.
         </p>
+        {success && (
+          <div className="alert alert-success auth-alert auth-register-status" role="alert">
+            <i className="bi bi-check-circle me-2"></i>
+            {success}
+            {verifyUrl && (
+              <div className="mt-2">
+                <a href={verifyUrl}>Verify this email</a>
+              </div>
+            )}
+          </div>
+        )}
+        {error && (
+          <div className="alert alert-danger auth-alert auth-register-status" role="alert">
+            <i className="bi bi-exclamation-circle me-2"></i>
+            {error}
+          </div>
+        )}
       </div>
 
-      {success && (
-        <div className="alert alert-success auth-alert" role="alert">
-          <i className="bi bi-check-circle me-2"></i>
-          {success}
-        </div>
-      )}
-
-      {error && (
-        <div className="alert alert-danger auth-alert" role="alert">
-          <i className="bi bi-exclamation-circle me-2"></i>
-          {error}
-        </div>
-      )}
-
       <form onSubmit={handleSubmit} className="auth-form auth-register-form">
-        {field(
-          'businessName',
-          'Business / store name',
-          true,
-          <input
-            id="businessName"
-            name="businessName"
-            type="text"
-            className="form-control auth-input"
-            value={form.businessName}
-            onChange={handleChange}
-            required
+        <div className="auth-register-types">
+          <BusinessTypePicker
+            idPrefix="register"
+            businessType={form.businessType}
+            venueType={form.venueType}
+            onChange={(next) => setForm((prev) => ({ ...prev, ...next }))}
           />
-        )}
-        {field(
-          'fullName',
-          'Full name',
-          true,
-          <input
-            id="fullName"
-            name="fullName"
-            type="text"
-            className="form-control auth-input"
-            value={form.fullName}
-            onChange={handleChange}
-            required
-          />
-        )}
+        </div>
+        <div className="auth-register-row">
+          {field(
+            'businessName',
+            'Business / store name',
+            true,
+            <input
+              id="businessName"
+              name="businessName"
+              type="text"
+              className="form-control auth-input"
+              value={form.businessName}
+              onChange={handleChange}
+              required
+            />
+          )}
+          {field(
+            'fullName',
+            'Full name',
+            true,
+            <input
+              id="fullName"
+              name="fullName"
+              type="text"
+              className="form-control auth-input"
+              value={form.fullName}
+              onChange={handleChange}
+              required
+            />
+          )}
+        </div>
         {field(
           'email',
           'Email',
@@ -279,32 +315,33 @@ const Register = () => {
         </div>
 
         <div className="auth-register-actions">
-          <button type="submit" className="btn auth-btn-primary w-100" disabled={loading}>
-            {loading ? 'Creating account...' : 'Create account'}
-          </button>
+          <div className="auth-register-actions-primary">
+            <Captcha />
+            <button
+              type="submit"
+              className="btn auth-btn-primary w-100"
+              disabled={loading}
+            >
+              {loading ? 'Creating account...' : 'Create account'}
+            </button>
+            <button type="button" className="btn auth-btn-google w-100" onClick={handleGoogleSignUp}>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="22" height="22" aria-hidden="true">
+                <path fill="#fbbc05" d="M43.6 20.5H42V20H24v8h11.3c-1.3 3.5-4.9 6-9.3 6-5.5 0-10-4.5-10-10s4.5-10 10-10c2.6 0 5 1 6.8 2.6l5.7-5.7C34.4 7.5 29.5 5 24 5 12.8 5 4 13.8 4 25s8.8 20 20 20 20-8.8 20-20c0-1.3-.1-2.5-.4-3.5z" />
+                <path fill="#518ef8" d="M6.3 14.7l6.6 4.8C14.8 16 19 13 24 13c2.6 0 5 1 6.8 2.6l5.7-5.7C34.4 7.5 29.5 5 24 5 16.4 5 9.5 9.6 6.3 14.7z" />
+                <path fill="#28b446" d="M24 43c5.4 0 10-2.2 13.3-5.8l-6.2-5.1c-2 1.4-4.5 2.2-7.1 2.2-4.4 0-8.1-2.8-9.4-6.7l-6.7 5.2C9.6 38.7 16.3 43 24 43z" />
+                <path fill="#f14336" d="M43.6 20.5H42V20H24v8h11.3c-1.1 2.8-3.2 5.1-6 6.5v5.2C35 36.7 39 31.6 43.6 20.5z" />
+              </svg>
+              Sign up with Google
+            </button>
+          </div>
+          <p className="auth-switch-link auth-register-footer-link mb-0">
+            Already have an account?{' '}
+            <Link to="/login" className="auth-link-accent">
+              Sign In
+            </Link>
+          </p>
         </div>
       </form>
-
-      <p className="auth-switch-link text-center auth-register-footer-link">
-        Already have an account?{' '}
-        <Link to="/login" className="auth-link-accent">
-          Sign In
-        </Link>
-      </p>
-
-      <div className="auth-divider auth-register-divider">
-        <span>OR</span>
-      </div>
-
-      <button type="button" className="btn auth-btn-google w-100" onClick={handleGoogleSignUp}>
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="22" height="22" aria-hidden="true">
-          <path fill="#fbbc05" d="M43.6 20.5H42V20H24v8h11.3c-1.3 3.5-4.9 6-9.3 6-5.5 0-10-4.5-10-10s4.5-10 10-10c2.6 0 5 1 6.8 2.6l5.7-5.7C34.4 7.5 29.5 5 24 5 12.8 5 4 13.8 4 25s8.8 20 20 20 20-8.8 20-20c0-1.3-.1-2.5-.4-3.5z" />
-          <path fill="#518ef8" d="M6.3 14.7l6.6 4.8C14.8 16 19 13 24 13c2.6 0 5 1 6.8 2.6l5.7-5.7C34.4 7.5 29.5 5 24 5 16.4 5 9.5 9.6 6.3 14.7z" />
-          <path fill="#28b446" d="M24 43c5.4 0 10-2.2 13.3-5.8l-6.2-5.1c-2 1.4-4.5 2.2-7.1 2.2-4.4 0-8.1-2.8-9.4-6.7l-6.7 5.2C9.6 38.7 16.3 43 24 43z" />
-          <path fill="#f14336" d="M43.6 20.5H42V20H24v8h11.3c-1.1 2.8-3.2 5.1-6 6.5v5.2C35 36.7 39 31.6 43.6 20.5z" />
-        </svg>
-        Sign up with Google
-      </button>
     </AuthLayout>
   );
 };

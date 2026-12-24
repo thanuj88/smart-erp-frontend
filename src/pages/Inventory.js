@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { itemService, categoryService } from '../services';
+import { itemService, categoryService, PERMISSIONS } from '../services';
+import { useAuth } from '../contexts/AuthContext';
 import PaginationBar from '../components/PaginationBar';
 import { usePagination } from '../hooks/usePagination';
 import ProductThumbnail from '../components/ProductThumbnail';
@@ -13,6 +14,14 @@ import { useTranslation } from 'react-i18next';
 
 const Inventory = () => {
   const { t } = useTranslation();
+  const { hasPermission } = useAuth();
+  // Same gate as item create, update, and delete. View-only roles such as accountant stay read-only.
+  const canManage = hasPermission([
+    PERMISSIONS.INVENTORY_MANAGE,
+    PERMISSIONS.USERS_MANAGE,
+    PERMISSIONS.SETTINGS_MANAGE,
+    PERMISSIONS.PLATFORM_MANAGE,
+  ]);
   const { formatMoney, symbol, settings } = useCurrency();
   const { confirm } = useConfirm();
   const [items, setItems] = useState([]);
@@ -38,6 +47,7 @@ const Inventory = () => {
   const [success, setSuccess] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [releaseUnits, setReleaseUnits] = useState('');
 
   useEffect(() => {
     loadItems();
@@ -156,6 +166,7 @@ const Inventory = () => {
     });
     setImagePreview(resolveProductImageUrl(item.image_path) || null);
     setRemoveImage(false);
+    setReleaseUnits('');
     setShowCategoryModal(false);
     setShowModal(true);
     setError('');
@@ -186,7 +197,6 @@ const Inventory = () => {
       buyingPrice: formData.buyingPrice === '' ? 0 : Number(formData.buyingPrice),
       sellingPrice: Number(formData.sellingPrice),
       quantity: parseInt(formData.quantity, 10),
-      returnQuantity: parseInt(formData.returnQuantity, 10) || 0,
       category: formData.category || '',
       categoryId: formData.categoryId || null,
     };
@@ -203,6 +213,31 @@ const Inventory = () => {
     if (!data) return 'Failed to save item';
     const detail = data.details?.map((d) => d.msg).join(', ');
     return detail ? `${data.error}: ${detail}` : data.error || 'Failed to save item';
+  };
+
+  const handleReleaseReturns = async () => {
+    const units = parseInt(releaseUnits, 10);
+    if (!editingItem || !Number.isInteger(units) || units < 1) {
+      setError(t('releaseUnitsInvalid'));
+      return;
+    }
+    setError('');
+    try {
+      const updated = await itemService.releaseReturns(editingItem.id, units);
+      setEditingItem(updated);
+      // Keep the open form on the new counts so saving it does not write the old floor back.
+      setFormData((prev) => ({
+        ...prev,
+        quantity: updated.quantity,
+        returnQuantity: updated.return_quantity ?? 0,
+      }));
+      setReleaseUnits('');
+      setSuccess(t('releaseUnitsDone'));
+      loadItems();
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.response?.data?.error || t('releaseUnitsFailed'));
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -295,9 +330,11 @@ const Inventory = () => {
                   style={{ minWidth: 250 }}
                 />
               </div>
-              <button onClick={openAddModal} className="btn btn-primary">
-                <i className="bi bi-plus-circle me-2"></i>{t('addProduct')}
-              </button>
+              {canManage && (
+                <button onClick={openAddModal} className="btn btn-primary">
+                  <i className="bi bi-plus-circle me-2"></i>{t('addProduct')}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -338,7 +375,7 @@ const Inventory = () => {
                     <th className="border-0 fw-semibold">{t('sellingPrice')}</th>
                     <th className="border-0 fw-semibold">{t('stock')}</th>
                     <th className="border-0 fw-semibold">{t('Returns')}</th>
-                    <th className="border-0 fw-semibold">{t('actions')}</th>
+                    {canManage && <th className="border-0 fw-semibold">{t('actions')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -376,22 +413,26 @@ const Inventory = () => {
                           <span className="text-muted">0</span>
                         )}
                       </td>
-                      <td>
-                        <div className="btn-group">
-                          <button
-                            onClick={() => openEditModal(item)}
-                            className="btn btn-outline-primary btn-sm"
-                          >
-                            <i className="bi bi-pencil"></i>
-                          </button>
-                          <button
-                            onClick={() => handleDelete(item.id)}
-                            className="btn btn-outline-danger btn-sm"
-                          >
-                            <i className="bi bi-trash"></i>
-                          </button>
-                        </div>
-                      </td>
+                      {canManage && (
+                        <td>
+                          <div className="btn-group">
+                            <button
+                              onClick={() => openEditModal(item)}
+                              className="btn btn-outline-primary btn-sm"
+                              aria-label={t('editProduct')}
+                            >
+                              <i className="bi bi-pencil"></i>
+                            </button>
+                            <button
+                              onClick={() => handleDelete(item.id)}
+                              className="btn btn-outline-danger btn-sm"
+                              aria-label={t('deleteItem')}
+                            >
+                              <i className="bi bi-trash"></i>
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -543,12 +584,33 @@ const Inventory = () => {
                           name="returnQuantity"
                           className="form-control"
                           value={formData.returnQuantity}
-                          onChange={handleInputChange}
+                          readOnly
                           min="0"
                         />
                         <small className="text-muted">
                           {t('returnStockHelp')}
                         </small>
+                        <div className="input-group input-group-sm mt-2">
+                          <input
+                            type="number"
+                            className="form-control"
+                            aria-label={t('releaseUnits')}
+                            placeholder={t('releaseUnits')}
+                            value={releaseUnits}
+                            onChange={(e) => setReleaseUnits(e.target.value)}
+                            min="1"
+                            max={Number(formData.returnQuantity) || undefined}
+                            disabled={!(Number(formData.returnQuantity) > 0)}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-outline-secondary"
+                            onClick={handleReleaseReturns}
+                            disabled={!(Number(formData.returnQuantity) > 0)}
+                          >
+                            {t('releaseToSellable')}
+                          </button>
+                        </div>
                       </div>
                     )}
 

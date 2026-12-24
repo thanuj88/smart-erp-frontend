@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { PERMISSIONS } from '../services';
 
 const Sidebar = () => {
-  const { hasPermission, isSuperAdmin, canManagePlatform, isTeller, canViewDashboard, isAdmin } = useAuth();
+  const { hasPermission, hasModule, term, isSuperAdmin, canManagePlatform, isTeller, canViewDashboard, isAdmin } = useAuth();
   const location = useLocation();
   const { t } = useTranslation();
   const { sidebarCollapsed, mobileMenuOpen, closeMobileMenu } = useLayout();
@@ -36,14 +36,22 @@ const Sidebar = () => {
     hasPermission(PERMISSIONS.INVENTORY_VIEW);
   const showCategories = hasPermission(PERMISSIONS.INVENTORY_MANAGE);
   const showReports = hasPermission(PERMISSIONS.REPORTS_VIEW);
+  const showExpenses = isTeller || showReports || isAdmin;
   const showUsers =
     hasPermission(PERMISSIONS.USERS_MANAGE) || hasPermission(PERMISSIONS.USERS_VIEW);
+  const showActivityLog = hasPermission(PERMISSIONS.USERS_MANAGE);
   const showCustomers =
     hasPermission(PERMISSIONS.REPORTS_VIEW) ||
     hasPermission(PERMISSIONS.USERS_VIEW) ||
     hasPermission(PERMISSIONS.USERS_MANAGE);
   const showSettings = hasPermission(PERMISSIONS.SETTINGS_MANAGE);
-  const showPos = hasPermission(PERMISSIONS.SALES_CREATE) || isTeller;
+  const showPos = (hasPermission(PERMISSIONS.SALES_CREATE) || isTeller) && (hasModule('retailPos') || hasModule('sessions'));
+  const inventoryOn = hasModule('inventory');
+  const bookingsOn = hasModule('bookings');
+  const promotionsOn = hasModule('promotions');
+  const installmentsOn = hasModule('installments');
+  // Installment directory (pending, overdue, plans): tellers work it daily, so sales:create is included.
+  const showInstallmentPayments = showPos || showCustomers;
 
   const SidebarSection = ({ title, children }) => {
     const items = React.Children.toArray(children).filter(Boolean);
@@ -72,39 +80,65 @@ const Sidebar = () => {
   return (
     <aside className={`sidebar${sidebarCollapsed ? ' collapsed' : ''}${mobileMenuOpen ? ' mobile-open' : ''}`}>
       <nav className="sidebar-nav">
-        <SidebarSection title={t('sidebarPrimary') || 'Primary'}>
-          {canViewDashboard && <NavItem to="/" icon="bi-grid" label={t('dashboard')} />}
-          {showPos && <NavItem to="/sell" icon="bi-display" label={t('POS Register') || 'POS Register'} />}
-        </SidebarSection>
+        {bookingsOn && (showPos || showCategories || isAdmin) && (
+          <SidebarSection title={t('sidebarFrontDesk')}>
+            <NavItem to="/check-in" icon="bi-person-check" label={t('checkInBoard')} />
+            <NavItem to="/bookings" icon="bi-calendar-week" label={t('bookings')} />
+          </SidebarSection>
+        )}
+
+        {!isAdmin && canViewDashboard && (
+          <SidebarSection title={t('sidebarPrimary') || 'Primary'}>
+            <NavItem to="/" icon="bi-grid" label={t('dashboard')} />
+          </SidebarSection>
+        )}
 
         <SidebarSection title={t('sidebarCatalog') || 'Catalog'}>
-          {showInventory && (
+          {inventoryOn && showInventory && (
             <NavItem to="/inventory" icon="bi-box-seam" label={t('items') || 'Items'} />
           )}
-          {showCategories && (
+          {inventoryOn && showCategories && (
             <NavItem to="/categories" icon="bi-tags" label={t('categories')} />
           )}
-          {showCategories && (
+          {bookingsOn && showCategories && (
+            <NavItem to="/resources" icon="bi-grid-3x3-gap" label={term('resources')} />
+          )}
+          {bookingsOn && showCategories && (
+            <NavItem to="/packages" icon="bi-clock" label={t('packages')} />
+          )}
+          {promotionsOn && showCategories && (
             <NavItem to="/promotions" icon="bi-megaphone" label={t('promotions')} />
           )}
         </SidebarSection>
 
         <SidebarSection title={t('sidebarReporting') || 'Reporting'}>
           {showReports && (
-            <NavItem to="/sales-report" icon="bi-graph-up" label={t('salesReport')} />
+            <>
+              <NavItem to="/sales-report" icon="bi-graph-up" label={t('salesReport')} />
+              <NavItem to="/discounts" icon="bi-percent" label={t('discountsReport')} />
+              <NavItem to="/refunds" icon="bi-arrow-counterclockwise" label={t('refundsReport')} />
+            </>
+          )}
+          {showExpenses && (
+            <NavItem to="/expenses" icon="bi-wallet2" label={t('expenses')} />
           )}
         </SidebarSection>
 
+        {installmentsOn && (
         <SidebarSection title={t('sidebarInstallments') || 'Installments'}>
-          <NavItem to="/installment-payments" icon="bi-credit-card" label={t('installmentPayments')} />
+          {showInstallmentPayments && (
+            <NavItem to="/installment-payments" icon="bi-credit-card" label={t('installmentPayments')} />
+          )}
           {isAdmin && (
             <NavItem to="/installment-plans" icon="bi-percent" label={t('interestRateSettings')} />
           )}
         </SidebarSection>
+        )}
 
         <SidebarSection title={t('sidebarAdministration') || 'Administration'}>
-          {showCustomers && <NavItem to="/customers" icon="bi-person-vcard" label={t('customers')} />}
+          {showCustomers && <NavItem to="/customers" icon="bi-person-vcard" label={term('customers')} />}
           {showUsers && <NavItem to="/users" icon="bi-people" label={t('users')} />}
+          {showActivityLog && <NavItem to="/activity-log" icon="bi-journal-text" label={t('activityLog')} />}
           {showSettings && <NavItem to="/settings" icon="bi-gear" label={t('settings')} />}
         </SidebarSection>
       </nav>

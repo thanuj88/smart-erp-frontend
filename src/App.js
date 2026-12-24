@@ -39,16 +39,25 @@ import Categories from './pages/Categories';
 
 import Promotions from './pages/Promotions';
 
-import SellItems from './pages/SellItems';
+import PosRegister from './pages/PosRegister';
 
 import SalesReport from './pages/SalesReport';
+import Expenses from './pages/Expenses';
+
+import DiscountReport from './pages/DiscountReport';
+import RefundReport from './pages/RefundReport';
 
 import Users from './pages/Users';
+import ActivityLog from './pages/ActivityLog';
 import Customers from './pages/Customers';
 
 import InstallmentPlans from './pages/InstallmentPlans';
 
 import InstallmentPayments from './pages/InstallmentPayments';
+import Resources from './pages/Resources';
+import Packages from './pages/Packages';
+import Bookings from './pages/Bookings';
+import FloorBoard from './pages/FloorBoard';
 
 import Settings from './pages/Settings';
 
@@ -153,25 +162,40 @@ function AppRoutes() {
 
 
 
-      <Route path="/inventory" element={<ProtectedRoute requirePermission={[PERMISSIONS.INVENTORY_MANAGE, PERMISSIONS.INVENTORY_VIEW]}><Layout><Inventory /></Layout></ProtectedRoute>} />
+      <Route path="/inventory" element={<ProtectedRoute requirePermission={[PERMISSIONS.INVENTORY_MANAGE, PERMISSIONS.INVENTORY_VIEW]} requireModule="inventory"><Layout><Inventory /></Layout></ProtectedRoute>} />
 
       <Route path="/settings" element={<ProtectedRoute requirePermission={PERMISSIONS.SETTINGS_MANAGE}><Layout><Settings /></Layout></ProtectedRoute>} />
 
-      <Route path="/categories" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE}><Layout><Categories /></Layout></ProtectedRoute>} />
+      <Route path="/categories" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE} requireModule="inventory"><Layout><Categories /></Layout></ProtectedRoute>} />
 
-      <Route path="/promotions" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE}><Layout><Promotions /></Layout></ProtectedRoute>} />
+      <Route path="/promotions" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE} requireModule="promotions"><Layout><Promotions /></Layout></ProtectedRoute>} />
 
-      <Route path="/sell" element={<ProtectedRoute requirePermission={PERMISSIONS.SALES_CREATE}><PosLayout><SellItems /></PosLayout></ProtectedRoute>} />
+      <Route path="/resources" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE} requireModule="bookings"><Layout><Resources /></Layout></ProtectedRoute>} />
+
+      <Route path="/packages" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE} requireModule="bookings"><Layout><Packages /></Layout></ProtectedRoute>} />
+
+      <Route path="/bookings" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.INVENTORY_MANAGE, PERMISSIONS.REPORTS_VIEW]} requireModule="bookings"><Layout><Bookings /></Layout></ProtectedRoute>} />
+      <Route path="/check-in" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.INVENTORY_MANAGE, PERMISSIONS.REPORTS_VIEW]} requireModule="bookings"><Layout><FloorBoard /></Layout></ProtectedRoute>} />
+
+      <Route path="/sell" element={<ProtectedRoute requirePermission={PERMISSIONS.SALES_CREATE} requireModule={['retailPos', 'sessions']}><PosLayout><PosRegister /></PosLayout></ProtectedRoute>} />
 
       <Route path="/sales-report" element={<ProtectedRoute requirePermission={PERMISSIONS.REPORTS_VIEW}><Layout><SalesReport /></Layout></ProtectedRoute>} />
 
+      <Route path="/expenses" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.REPORTS_VIEW, PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.USERS_MANAGE]}><Layout><Expenses /></Layout></ProtectedRoute>} />
+
+      <Route path="/discounts" element={<ProtectedRoute requirePermission={PERMISSIONS.REPORTS_VIEW}><Layout><DiscountReport /></Layout></ProtectedRoute>} />
+
+      <Route path="/refunds" element={<ProtectedRoute requirePermission={PERMISSIONS.REPORTS_VIEW}><Layout><RefundReport /></Layout></ProtectedRoute>} />
+
       <Route path="/users" element={<ProtectedRoute requirePermission={[PERMISSIONS.USERS_MANAGE, PERMISSIONS.USERS_VIEW]}><Layout><Users /></Layout></ProtectedRoute>} />
+
+      <Route path="/activity-log" element={<ProtectedRoute requirePermission={PERMISSIONS.USERS_MANAGE}><Layout><ActivityLog /></Layout></ProtectedRoute>} />
 
       <Route path="/customers" element={<ProtectedRoute requirePermission={[PERMISSIONS.REPORTS_VIEW, PERMISSIONS.USERS_VIEW, PERMISSIONS.USERS_MANAGE]}><Layout><Customers /></Layout></ProtectedRoute>} />
 
-      <Route path="/installment-plans" element={<ProtectedRoute requireAdmin><Layout><InstallmentPlans /></Layout></ProtectedRoute>} />
+      <Route path="/installment-plans" element={<ProtectedRoute requireAdmin requireModule="installments"><Layout><InstallmentPlans /></Layout></ProtectedRoute>} />
 
-      <Route path="/installment-payments" element={<ProtectedRoute><Layout><InstallmentPayments /></Layout></ProtectedRoute>} />
+      <Route path="/installment-payments" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.REPORTS_VIEW, PERMISSIONS.USERS_VIEW, PERMISSIONS.USERS_MANAGE]} requireModule="installments"><Layout><InstallmentPayments /></Layout></ProtectedRoute>} />
 
 
 

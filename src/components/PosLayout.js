@@ -22,7 +22,9 @@ const PosLayout = ({ children }) => {
         <Sidebar />
         <div className={`content-wrapper pos-content-wrapper${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
           <div className="pos-shell">
-            <main className="pos-content">{children}</main>
+            <main className="pos-content">
+              {children}
+            </main>
           </div>
         </div>
       </div>

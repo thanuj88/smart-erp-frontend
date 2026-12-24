@@ -26,12 +26,15 @@ import {
   looksLikeNic,
   normalizeNic,
   sanitizeNicInput,
-  NIC_FORMAT_MESSAGE,
 } from '../utils/installmentValidation';
-import { generateOrderId, formatOrderId } from '../utils/orderId';
+import { generateOrderId, formatOrderId, generateCheckoutKey, billFingerprint } from '../utils/orderId';
+import { assessPosDiscount } from '../utils/discountLimit';
+import { assessReturnForm } from '../utils/refundPolicy';
 import { sanitizeLocalPhoneInput } from '../utils/phone';
+import { isMemberLookupPending } from '../utils/memberLookup';
+import { planMatchesSearch } from '../utils/planSearch';
 import { billToReceiptItems, mergeReceipt, getReceiptPaperSize, receiptPrintPageSize, createInstallmentReceiptPrintJob, createReturnReceiptPrintJob } from '../utils/receipt';
-import { applyPromotionPrice } from '../utils/promotions';
+import { applyPromotionPrice, roundMoney } from '../utils/promotions';
 import { resolveBusinessName } from '../config/app';
 import ReceiptPrintLayer from '../components/ReceiptPrintLayer';
 import './SellItems.css';
@@ -87,15 +90,16 @@ const formatTimer = (seconds) => {
 function SellItems() {
   const { t } = useTranslation();
   const { formatMoney, currency, settings } = useCurrency();
-  const { user } = useAuth();
+  const { user, hasModule } = useAuth();
+  const installmentsOn = hasModule('installments');
   const { confirm } = useConfirm();
   const { setSaleGuard } = usePosSaleGuard();
 
   const [mode, setMode] = useState('cash');
   const [categories, setCategories] = useState([]);
-  const [items, setItems] = useState([]);
   const [allItems, setAllItems] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState(null);
+  const [browseAll, setBrowseAll] = useState(false);
   const [bill, setBill] = useState([]);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
@@ -106,12 +110,15 @@ function SellItems() {
   const [itemSearch, setItemSearch] = useState('');
   const [planSearch, setPlanSearch] = useState('');
   const [orderRef, setOrderRef] = useState(() => generateOrderId());
+  const [checkoutKey, setCheckoutKey] = useState(() => generateCheckoutKey());
   const [elapsed, setElapsed] = useState(0);
   const [orderStartedAt, setOrderStartedAt] = useState(null);
   const [walkInCustomer, setWalkInCustomer] = useState('Walk in Customer');
   const [memberPhone, setMemberPhone] = useState('');
   const [memberCustomer, setMemberCustomer] = useState(null);
   const [memberLookupStatus, setMemberLookupStatus] = useState('idle');
+  // The phone number the last lookup finished for (found, not found, or failed).
+  const [lookedUpPhone, setLookedUpPhone] = useState('');
 
   const [interestRates, setInterestRates] = useState({});
   const [customer, setCustomer] = useState({
@@ -136,6 +143,8 @@ function SellItems() {
   const [shippingPercent, setShippingPercent] = useState('');
   const [discount, setDiscount] = useState('');
   const [discountPercent, setDiscountPercent] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
+  const [managerPin, setManagerPin] = useState('');
   const [activePromotions, setActivePromotions] = useState([]);
 
   const [installmentPlans, setInstallmentPlans] = useState([]);
@@ -152,6 +161,9 @@ function SellItems() {
   const [returnQtys, setReturnQtys] = useState({});
   const [returnReason, setReturnReason] = useState('');
   const [returnType, setReturnType] = useState('cash');
+  const [returnManagerPin, setReturnManagerPin] = useState('');
+  const [returnReceiptId, setReturnReceiptId] = useState('');
+  const [returnWarrantyMonths, setReturnWarrantyMonths] = useState('');
   const openedHoldRef = React.useRef(false);
   openedHoldRef.current = openedHold;
 
@@ -182,7 +194,11 @@ function SellItems() {
     return () => clearInterval(timer);
   }, [bill.length, orderStartedAt]);
 
-  const newOrderRef = () => setOrderRef(generateOrderId());
+  // A new order id and checkout key are minted only after a sale fully succeeds (or the bill is cleared/held).
+  const newOrderRef = () => {
+    setOrderRef(generateOrderId());
+    setCheckoutKey(generateCheckoutKey());
+  };
 
   const saleStateRef = React.useRef({});
   saleStateRef.current = {
@@ -200,6 +216,7 @@ function SellItems() {
     shippingPercent,
     discount,
     discountPercent,
+    discountReason,
     orderRef,
     orderStartedAt,
     userId: user?.id,
@@ -223,6 +240,7 @@ function SellItems() {
       setMemberCustomer(null);
       setMemberLookupStatus('idle');
       setWalkInCustomer('Walk in Customer');
+      setLookedUpPhone('');
       return undefined;
     }
     let cancelled = false;
@@ -234,13 +252,12 @@ function SellItems() {
         setMemberCustomer(found);
         setMemberLookupStatus('matched');
         setWalkInCustomer(found.name || 'Walk in Customer');
+        // The lookup returns only name, member id, phone and overdue. NIC, address and email are
+        // read at the till from the customer's ID, not pulled from the CRM by phone number.
         setCustomer((prev) => ({
           ...prev,
           name: found.name || prev.name,
           phone: found.phone || phone,
-          idCardNo: found.id_card_no || prev.idCardNo,
-          email: found.email || prev.email,
-          address: found.address || prev.address,
         }));
       } catch (err) {
         if (cancelled) return;
@@ -249,6 +266,7 @@ function SellItems() {
         setWalkInCustomer('Walk in Customer');
         setCustomer((prev) => ({ ...prev, phone }));
       }
+      if (!cancelled) setLookedUpPhone(phone);
     }, 300);
     return () => {
       cancelled = true;
@@ -256,11 +274,42 @@ function SellItems() {
     };
   }, [memberPhone]);
 
+  // A usable number was typed but its lookup has not finished (still debouncing or in flight).
+  // Checking out now would book a member's sale as walk-in, so checkout waits.
+  const memberLookupPending = isMemberLookupPending(memberPhone, lookedUpPhone);
+
+  const memberOverdue = memberCustomer?.overdue;
+  const hasMemberOverdue = Number(memberOverdue?.count) > 0;
+
+  const confirmBilling = (title, message, confirmLabel) => {
+    const warning = hasMemberOverdue
+      ? t('memberOverdueWarning', {
+          name: memberCustomer?.name || memberCustomer?.phone || t('memberCustomer'),
+          count: memberOverdue.count,
+          amount: formatMoney(memberOverdue.amount),
+        })
+      : '';
+    return confirm({
+      title: hasMemberOverdue ? t('overdueBeforeBillingTitle') : title,
+      message: warning ? `${warning}\n\n${message}` : message,
+      confirmLabel,
+      cancelLabel: t('Cancel'),
+      variant: hasMemberOverdue ? 'warning' : 'primary',
+    });
+  };
+
+  const [shippingEnabled, setShippingEnabled] = useState(false);
+  const [discountEnabled, setDiscountEnabled] = useState(false);
+
   const resetBillCharges = useCallback(() => {
     setShipping('');
     setShippingPercent('');
     setDiscount('');
     setDiscountPercent('');
+    setDiscountReason('');
+    setManagerPin('');
+    setShippingEnabled(false);
+    setDiscountEnabled(false);
   }, []);
 
   const voidBillNow = useCallback(() => {
@@ -296,6 +345,7 @@ function SellItems() {
       shippingPercent: sale.shippingPercent,
       discount: sale.discount,
       discountPercent: sale.discountPercent,
+      discountReason: sale.discountReason,
       orderRef: sale.orderRef,
       orderStartedAt: sale.orderStartedAt,
     });
@@ -320,10 +370,18 @@ function SellItems() {
     if (data.memberPhone != null) setMemberPhone(data.memberPhone);
     if (data.memberCustomer) setMemberCustomer(data.memberCustomer);
     else setMemberCustomer(null);
+    const heldNumber = (value) => {
+      const n = parseFloat(value);
+      return Number.isFinite(n) && n > 0;
+    };
     setShipping(data.shipping != null ? String(data.shipping) : '');
     setShippingPercent(data.shippingPercent != null ? String(data.shippingPercent) : '');
     setDiscount(data.discount != null ? String(data.discount) : '');
     setDiscountPercent(data.discountPercent != null ? String(data.discountPercent) : '');
+    setDiscountReason(data.discountReason != null ? String(data.discountReason) : '');
+    setShippingEnabled(heldNumber(data.shipping) || heldNumber(data.shippingPercent));
+    setDiscountEnabled(heldNumber(data.discount) || heldNumber(data.discountPercent));
+    setManagerPin('');
     if (data.orderRef) setOrderRef(data.orderRef);
     if (data.orderStartedAt) {
       setOrderStartedAt(data.orderStartedAt);
@@ -396,12 +454,11 @@ function SellItems() {
         const [categoriesData, itemsData, settingsData, promotionsData] = await Promise.all([
           categoryService.getAll(),
           itemService.getAvailable(),
-          installmentSettingsService.getAll(),
+          installmentsOn ? installmentSettingsService.getAll().catch(() => []) : Promise.resolve([]),
           promotionService.getActive().catch(() => []),
         ]);
         setCategories(categoriesData);
         setAllItems(itemsData);
-        setItems(itemsData);
         setActivePromotions(promotionsData || []);
 
         const rates = {};
@@ -412,20 +469,25 @@ function SellItems() {
         });
         setInterestRates(rates);
       } else if (mode === 'payment') {
-        const [plansData, paymentsData] = await Promise.all([
-          installmentPlanService.getActive(),
-          installmentPaymentService.getPending(),
-        ]);
-        setInstallmentPlans(plansData);
-        setPendingPayments(paymentsData);
+        if (!installmentsOn) {
+          setInstallmentPlans([]);
+          setPendingPayments([]);
+        } else {
+          const [plansData, paymentsData] = await Promise.all([
+            installmentPlanService.getActive(),
+            installmentPaymentService.getPending(),
+          ]);
+          setInstallmentPlans(plansData);
+          setPendingPayments(paymentsData);
+        }
       }
     } catch (err) {
-      setError(t('Failed to load data'));
+      setError(t('posFailedToLoad'));
       console.error('Error loading data:', err);
     } finally {
       setLoading(false);
     }
-  }, [mode, t]);
+  }, [mode, t, installmentsOn]);
 
   useEffect(() => {
     loadData();
@@ -452,41 +514,41 @@ function SellItems() {
     }
   }, [installmentPeriodOptions, installmentMonths]);
 
-  const handleCategorySelect = async (category) => {
-    if (!category) {
-      setSelectedCategory(null);
-      setItems(allItems);
-      return;
-    }
+  const handleCategorySelect = (category) => {
+    setBrowseAll(false);
     setSelectedCategory(category);
-    try {
-      const categoryItems = await itemService.getByCategory(category.id);
-      setItems(categoryItems);
-    } catch {
-      setItems(allItems.filter((item) => item.category_id === category.id));
-    }
   };
 
-  const displayItems = useMemo(() => {
-    if (mode === 'payment') return [];
-    const source =
-      mode === 'cash'
-        ? selectedCategory
-          ? allItems.filter((i) => i.category_id === selectedCategory.id)
-          : allItems
-        : items;
-    if (!itemSearch.trim()) return source;
-    return source.filter((item) =>
-      item.name.toLowerCase().includes(itemSearch.toLowerCase())
-    );
-  }, [mode, allItems, items, selectedCategory, itemSearch]);
+  const categoryCounts = useMemo(() => {
+    const counts = new Map();
+    allItems.forEach((item) => {
+      const key = item.category_id == null ? 'other' : String(item.category_id);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return counts;
+  }, [allItems]);
 
-  const filteredPlans = installmentPlans.filter(
-    (plan) =>
-      plan.customer_name.toLowerCase().includes(planSearch.toLowerCase()) ||
-      (plan.customer_id_card &&
-        plan.customer_id_card.toLowerCase().includes(planSearch.toLowerCase()))
-  );
+  const displayItems = useMemo(() => {
+    if (mode === 'payment' || mode === 'return') return [];
+    const term = itemSearch.trim().toLowerCase();
+    let source = allItems;
+    if (selectedCategory) {
+      source = selectedCategory.id === 'other'
+        ? source.filter((item) => item.category_id == null || item.category_id === '')
+        : source.filter((item) => String(item.category_id) === String(selectedCategory.id));
+    }
+    if (!term && !selectedCategory && !browseAll) return [];
+    if (!term) return source;
+    return source.filter((item) => {
+      const name = String(item.name || '').toLowerCase();
+      const barcode = String(item.barcode || '').toLowerCase();
+      return name.includes(term) || barcode.includes(term);
+    });
+  }, [mode, allItems, selectedCategory, itemSearch, browseAll]);
+
+  const showCategoryHome = (mode === 'cash' || mode === 'installment') && !selectedCategory && !itemSearch.trim() && !browseAll;
+
+  const filteredPlans = installmentPlans.filter((plan) => planMatchesSearch(plan, planSearch));
 
   const addToBill = (item) => {
     const existingIndex = bill.findIndex((billItem) => billItem.id === item.id);
@@ -496,10 +558,12 @@ function SellItems() {
       const newBill = [...bill];
       if (newBill[existingIndex].quantity < item.quantity) {
         newBill[existingIndex].quantity += 1;
-        newBill[existingIndex].total = newBill[existingIndex].quantity * newBill[existingIndex].price;
+          newBill[existingIndex].total = roundMoney(
+            newBill[existingIndex].quantity * newBill[existingIndex].price
+          );
         setBill(newBill);
       } else {
-        setError('Cannot add more than available stock!');
+        setError(t('posStockLimit'));
         setTimeout(() => setError(''), 2000);
       }
     } else {
@@ -513,7 +577,7 @@ function SellItems() {
           promotionPercent: promotion?.percent || 0,
           quantity: 1,
           maxQuantity: item.quantity,
-          total: price,
+          total: roundMoney(price),
           categoryIcon: getItemCategoryIcon(item, categories),
           category_id: item.category_id,
           category_icon: item.category_icon,
@@ -528,7 +592,7 @@ function SellItems() {
       currentBill.map((item) => {
         if (item.id === itemId && item.quantity < item.maxQuantity) {
           const quantity = item.quantity + 1;
-          return { ...item, quantity, total: quantity * item.price };
+          return { ...item, quantity, total: roundMoney(quantity * item.price) };
         }
         return item;
       })
@@ -545,7 +609,7 @@ function SellItems() {
       return currentBill.map((item) => {
         if (item.id === itemId) {
           const quantity = item.quantity - 1;
-          return { ...item, quantity, total: quantity * item.price };
+          return { ...item, quantity, total: roundMoney(quantity * item.price) };
         }
         return item;
       });
@@ -571,9 +635,9 @@ function SellItems() {
   const clearBill = async () => {
     if (bill.length === 0) return;
     const ok = await confirm({
-      title: t('Clear bill'),
-      message: t('Are you sure you want to clear the entire bill?'),
-      confirmLabel: t('Clear'),
+      title: t('posClearBill'),
+      message: t('posClearBillConfirm'),
+      confirmLabel: t('clear'),
       cancelLabel: t('Cancel'),
       variant: 'warning',
       icon: 'bi-trash3',
@@ -594,20 +658,50 @@ function SellItems() {
   };
 
 
-  const calculateItemsTotal = () => bill.reduce((sum, item) => sum + Number(item.total || 0), 0);
+  const calculateItemsTotal = () =>
+    roundMoney(bill.reduce((sum, item) => sum + roundMoney(Number(item.total || 0)), 0));
 
   const calculateCharges = () => {
     const itemsTotal = calculateItemsTotal();
-    const shippingPct = parseBillPercent(shippingPercent);
-    const discountPct = parseBillPercent(discountPercent);
-    const shippingAmount = parseBillAmount(shipping) + itemsTotal * (shippingPct / 100);
+    const shippingPct = shippingEnabled ? parseBillPercent(shippingPercent) : 0;
+    const discountPct = discountEnabled ? parseBillPercent(discountPercent) : 0;
+    const shippingAmount = shippingEnabled
+      ? roundMoney(parseBillAmount(shipping) + itemsTotal * (shippingPct / 100))
+      : 0;
     const maxDiscount = itemsTotal + shippingAmount;
-    const discountAmount = Math.min(
-      parseBillAmount(discount) + itemsTotal * (discountPct / 100),
-      maxDiscount
-    );
-    const grandTotal = Math.max(0, itemsTotal + shippingAmount - discountAmount);
+    const discountAmount = discountEnabled
+      ? roundMoney(Math.min(parseBillAmount(discount) + itemsTotal * (discountPct / 100), maxDiscount))
+      : 0;
+    const grandTotal = roundMoney(Math.max(0, itemsTotal + shippingAmount - discountAmount));
     return { itemsTotal, shippingAmount, shippingPct, discountAmount, discountPct, grandTotal };
+  };
+
+  const discountGate = assessPosDiscount({
+    role: user?.role,
+    limits: settings?.discountLimits,
+    itemsTotal: calculateCharges().itemsTotal,
+    discountAmount: calculateCharges().discountAmount,
+    discountPercent: discountEnabled ? discountPercent : '',
+  });
+
+  const discountApprovalFields = () => (
+    discountGate.needsApproval
+      ? { discountReason: discountReason.trim(), managerPin }
+      : {}
+  );
+
+  const rejectDiscount = () => {
+    if (discountGate.overCeiling) {
+      setError('Discount cannot exceed 5% of the bill');
+      setTimeout(() => setError(''), 4000);
+      return true;
+    }
+    if (discountGate.needsApproval && (!discountReason.trim() || !/^\d{6,8}$/.test(managerPin))) {
+      setError('Enter a reason and a manager PIN. A manager can approve up to 5%.');
+      setTimeout(() => setError(''), 4000);
+      return true;
+    }
+    return false;
   };
 
   const getAdjustmentLines = (charges = calculateCharges()) => {
@@ -653,7 +747,7 @@ function SellItems() {
 
   const openInstallmentModal = () => {
     if (bill.length === 0) {
-      setError(t('Add items to bill before checkout'));
+      setError(t('posAddItemsFirst'));
       setTimeout(() => setError(''), 3000);
       return;
     }
@@ -701,38 +795,71 @@ function SellItems() {
     input.click();
   };
 
+  const checkoutCharges = () => ({
+    shipping: shippingEnabled ? parseBillAmount(shipping) || undefined : undefined,
+    shippingPercent: shippingEnabled ? parseBillPercent(shippingPercent) || undefined : undefined,
+    discount: discountEnabled ? parseBillAmount(discount) || undefined : undefined,
+    discountPercent: discountEnabled ? parseBillPercent(discountPercent) || undefined : undefined,
+  });
+
+  const toggleShipping = () => {
+    setShippingEnabled((on) => {
+      if (on) {
+        setShipping('');
+        setShippingPercent('');
+      }
+      return !on;
+    });
+  };
+
+  const toggleDiscount = () => {
+    setDiscountEnabled((on) => {
+      if (on) {
+        setDiscount('');
+        setDiscountPercent('');
+        setDiscountReason('');
+        setManagerPin('');
+      }
+      return !on;
+    });
+  };
+
   const handleCashSaleCheckout = async () => {
     if (bill.length === 0) {
-      setError(t('Add items to bill before checkout'));
+      setError(t('posAddItemsFirst'));
       setTimeout(() => setError(''), 3000);
       return;
     }
-    const ok = await confirm({
-      title: t('Confirm sale'),
-      message: t('Confirm sale and process payment?'),
-      confirmLabel: t('Process payment'),
-      cancelLabel: t('Cancel'),
-      variant: 'primary',
-      icon: 'bi-cash-stack',
-    });
+    if (rejectDiscount()) return;
+    const ok = await confirmBilling(
+      t('posConfirmSale'),
+      t('posConfirmSaleMessage'),
+      t('posProcessPayment')
+    );
     if (!ok) return;
 
     try {
       setProcessing(true);
       setError('');
-      for (const item of bill) {
-        await saleService.processCashSale(item.id, item.quantity, {
-          orderNumber: orderRef,
-          customerPhone: memberCustomer ? memberPhone : undefined,
-        });
-      }
+      // One request for the whole bill: all lines are booked together or not at all.
+      const lines = bill.map((item) => ({ itemId: item.id, quantity: item.quantity }));
+      const chargesInput = checkoutCharges();
+      const result = await saleService.processCashSale({
+        lines,
+        orderNumber: orderRef,
+        idempotencyKey: `${checkoutKey}-${billFingerprint(lines, chargesInput)}`,
+        customerPhone: memberCustomer ? memberPhone : undefined,
+        ...chargesInput,
+        ...discountApprovalFields(),
+      });
       const charges = calculateCharges();
+      const bookedTotal = result?.total != null ? result.total : charges.grandTotal;
       printSaleReceipt(bill, {
-        total: charges.grandTotal,
-        tendered: charges.grandTotal,
+        total: bookedTotal,
+        tendered: bookedTotal,
         adjustmentLines: getAdjustmentLines(charges),
       });
-      setSuccess(t('Sale completed successfully!'));
+      setSuccess(t('posSaleCompleted'));
       setBill([]);
       resetBillCharges();
       setMemberPhone('');
@@ -744,7 +871,7 @@ function SellItems() {
       await loadData();
       setTimeout(() => setSuccess(''), 5000);
     } catch (err) {
-      setError(err.response?.data?.error || t('Failed to process sale'));
+      setError(err.response?.data?.error || t('posSaleFailed'));
     } finally {
       setProcessing(false);
     }
@@ -753,6 +880,14 @@ function SellItems() {
   const handleInstallmentSaleCheckout = async () => {
     if (bill.length === 0) {
       showInstallmentModalError('Add items to bill', 3000);
+      return;
+    }
+    if (discountGate.overCeiling) {
+      showInstallmentModalError('Discount cannot exceed 5% of the bill', 4000);
+      return;
+    }
+    if (discountGate.needsApproval && (!discountReason.trim() || !/^\d{6,8}$/.test(managerPin))) {
+      showInstallmentModalError('Enter a reason and a manager PIN. A manager can approve up to 5%.', 4000);
       return;
     }
 
@@ -785,34 +920,32 @@ function SellItems() {
       return;
     }
 
-    const ok = await confirm({
-      title: t('Confirm installment sale'),
-      message: t('Confirm installment sale?'),
-      confirmLabel: t('Create installment'),
-      cancelLabel: t('Cancel'),
-      variant: 'primary',
-      icon: 'bi-clipboard-check',
-    });
+    const ok = await confirmBilling(
+      t('posConfirmInstallment'),
+      t('posConfirmInstallmentMessage'),
+      t('posCreateInstallment')
+    );
     if (!ok) return;
 
     try {
       setProcessing(true);
       setInstallmentModalError('');
-      const firstItem = bill[0];
-      const totalQuantity = bill.reduce((sum, item) => sum + item.quantity, 0);
-      await saleService.processInstallmentSale({
-        itemId: firstItem.id,
-        quantity: totalQuantity,
+      const chargesInput = checkoutCharges();
+      const result = await saleService.processInstallmentSale({
+        lines: bill.map((item) => ({ itemId: item.id, quantity: item.quantity })),
         customer: normalizedCustomer,
         includeWitness,
         witness: includeWitness ? normalizedWitness : null,
         downPayment: parseFloat(downPayment),
         installmentMonths: parseInt(installmentMonths, 10),
         orderNumber: orderRef,
+        ...chargesInput,
+        ...discountApprovalFields(),
       });
       const preview = calculateInstallmentPreview();
+      const bookedTotal = result?.total != null ? result.total : preview.total;
       printSaleReceipt(bill, {
-        total: preview.total,
+        total: bookedTotal,
         tendered: preview.downPayment,
         tenderedLabel: 'Down payment',
         showChange: false,
@@ -823,7 +956,7 @@ function SellItems() {
           { label: `${installmentMonths} monthly`, value: preview.monthlyPayment },
         ],
       });
-      setSuccess('Installment sale created successfully!');
+      setSuccess(t('posInstallmentCreated'));
       setBill([]);
       setCustomer({ name: '', phone: '', idCardNo: '', email: '', address: '', idImage: null });
       setWitness({ name: '', phone: '', idCardNo: '', address: '', idImage: null });
@@ -850,14 +983,14 @@ function SellItems() {
 
   const handleInstallmentPayment = async () => {
     if (!selectedPlan || !paymentAmount) {
-      setError('Please select a plan and enter payment amount');
+      setError(t('posSelectPlanAndAmount'));
       setTimeout(() => setError(''), 3000);
       return;
     }
     const ok = await confirm({
-      title: t('Confirm payment'),
-      message: t('Confirm payment recording?'),
-      confirmLabel: t('Record payment'),
+      title: t('confirmPayment'),
+      message: t('posConfirmPaymentMessage'),
+      confirmLabel: t('recordPayment'),
       cancelLabel: t('Cancel'),
       variant: 'primary',
       icon: 'bi-credit-card',
@@ -869,7 +1002,7 @@ function SellItems() {
       setError('');
       const planPayments = pendingPayments.filter((p) => p.installment_plan_id === selectedPlan.id);
       if (planPayments.length === 0) {
-        setError('No pending payments for this plan');
+        setError(t('posNoPendingPayments'));
         return;
       }
       const nextPayment = planPayments.sort((a, b) => a.payment_number - b.payment_number)[0];
@@ -892,7 +1025,7 @@ function SellItems() {
       } catch {
         // Sale still recorded if receipt print fails.
       }
-      setSuccess('Payment recorded successfully!');
+      setSuccess(t('posPaymentRecorded'));
       setSelectedPlan(null);
       setPaymentAmount('');
       setPaymentNotes('');
@@ -907,7 +1040,7 @@ function SellItems() {
 
   const handleHold = () => {
     if (!holdBillNow()) {
-      setError(t('No items to hold'));
+      setError(t('posNoItemsToHold'));
       setTimeout(() => setError(''), 2000);
       return;
     }
@@ -984,6 +1117,10 @@ function SellItems() {
         nextQty[line.id] = 0;
       });
       setReturnQtys(nextQty);
+      setReturnReason('');
+      setReturnManagerPin('');
+      setReturnReceiptId('');
+      setReturnWarrantyMonths('');
     } catch (err) {
       setReturnOrder(null);
       setReturnQtys({});
@@ -1048,18 +1185,57 @@ function SellItems() {
     return { refundValue, refundCash: refundValue - unpaid, unpaidAfter: 0, fullReturn, replacementQty };
   }, [returnOrder, returnQtys, returnType, selectedReturnLines]);
 
+  const returnGate = useMemo(() => assessReturnForm({
+    refundValue: Math.round(selectedReturnLines.reduce((sum, line) => {
+      const qty = line.returnQty;
+      const full = qty === Number(line.quantity) && !(Number(line.returned_qty) > 0) && Number.isFinite(Number(line.total));
+      const lineTotal = full ? Number(line.total) : Number(line.unit_price || 0) * qty;
+      return sum + (Number.isFinite(lineTotal) ? lineTotal : 0);
+    }, 0) * 100) / 100,
+    returnType,
+    currencyCode: currency?.code || settings?.currencyCode,
+    refundWindowDays: settings?.refundWindowDays,
+    cashRefundApprovalThreshold: settings?.cashRefundApprovalThreshold,
+    saleDate: returnOrder?.sale_date,
+    reason: returnReason,
+    managerPin: returnManagerPin,
+    salesReceiptId: returnReceiptId,
+    warrantyMonths: returnWarrantyMonths,
+    orderNumber: returnOrder?.order_number,
+  }), [
+    selectedReturnLines,
+    returnType,
+    currency,
+    settings,
+    returnOrder,
+    returnReason,
+    returnManagerPin,
+    returnReceiptId,
+    returnWarrantyMonths,
+  ]);
+
   const handleProcessReturn = async () => {
     if (!returnOrder || selectedReturnLines.length === 0) {
       setError(t('Select items to return'));
       setTimeout(() => setError(''), 2500);
       return;
     }
-    const confirmMessage =
+    if (!returnGate.ok) {
+      setError(returnGate.message || t('Select items to return'));
+      setTimeout(() => setError(''), 4000);
+      return;
+    }
+    const confirmMessage = [
       returnType === 'warranty'
-        ? t('Process this warranty claim? A replacement will come from sellable stock. The returned item stays in return stock.')
+        ? t('posWarrantyConfirm')
         : returnType === 'defect'
-          ? t('Process this defect return? The item goes to return stock and is not sold again until released.')
-          : t('Process this cash return? The till will be updated and the item goes to return stock.');
+          ? t('posDefectConfirm')
+          : t('posCashReturnConfirm'),
+      returnGate.needsWarranty
+        ? t('returnWarrantyConfirm', { months: returnWarrantyMonths, receipt: returnReceiptId.trim() })
+        : '',
+      returnGate.needsManager ? t('returnManagerConfirm') : '',
+    ].filter(Boolean).join(' ');
     const ok = await confirm({
       title: t('Confirm return'),
       message: confirmMessage,
@@ -1075,11 +1251,15 @@ function SellItems() {
       const result = await saleService.createReturn({
         orderNumber: returnOrder.order_number,
         returnType,
-        reason: returnReason,
+        reason: returnReason.trim(),
         lines: selectedReturnLines.map((line) => ({
           saleId: line.id,
           quantity: line.returnQty,
         })),
+        ...(returnGate.needsManager ? { managerPin: returnManagerPin.trim() } : {}),
+        ...(returnGate.needsWarranty
+          ? { salesReceiptId: returnReceiptId.trim(), warrantyMonths: Number(returnWarrantyMonths) }
+          : {}),
       });
       setPrintJob(
         createReturnReceiptPrintJob({
@@ -1098,15 +1278,20 @@ function SellItems() {
       setReturnQtys(nextQty);
       setReturnReason('');
       setReturnType('cash');
+      setReturnReceiptId('');
+      setReturnWarrantyMonths('');
       setTimeout(() => setSuccess(''), 4000);
     } catch (err) {
       setError(err.response?.data?.error || t('Failed to process return'));
     } finally {
+      setReturnManagerPin('');
       setProcessing(false);
     }
   };
 
   const handlePaymentAction = () => {
+    if (memberLookupPending && (mode === 'cash' || mode === 'installment')) return;
+    if ((mode === 'cash' || mode === 'installment') && rejectDiscount()) return;
     if (mode === 'cash') handleCashSaleCheckout();
     else if (mode === 'installment') openInstallmentModal();
     else if (mode === 'return') handleProcessReturn();
@@ -1216,7 +1401,7 @@ function SellItems() {
             <div className="modal-header">
               <h5 className="modal-title" id="installmentModalTitle">
                 <i className="bi bi-clipboard-check me-2"></i>
-                {t('Installment Sale Details')}
+                {t('posInstallmentDetails')}
               </h5>
               <button
                 type="button"
@@ -1235,7 +1420,7 @@ function SellItems() {
               )}
 
               <div className="pos-installment-order-summary mb-3">
-                <span>{t('Order Total')}</span>
+                <span>{t('posOrderTotal')}</span>
                 <strong>{formatMoney(total)}</strong>
                 <span className="text-muted small ms-2">
                   ({bill.length} {bill.length === 1 ? t('item') : t('items')})
@@ -1244,9 +1429,9 @@ function SellItems() {
 
               <div className="row g-4">
                 <div className="col-md-6">
-                  <h6 className="pos-installment-section-title">{t('Customer Details')}</h6>
+                  <h6 className="pos-installment-section-title">{t('customerDetails')}</h6>
                   <div className="mb-2">
-                    <label className="form-label">{t('Customer Name')}</label>
+                    <label className="form-label">{t('customerName')}</label>
                     <input
                       className={installmentControlClass('customer.name')}
                       value={customer.name}
@@ -1254,12 +1439,12 @@ function SellItems() {
                     />
                     {installmentFieldFeedback(
                       'customer.name',
-                      t('Customer name is required'),
-                      t('Must differ from witness name')
+                      t('posCustomerNameRequired'),
+                      t('posDifferFromWitnessName')
                     )}
                   </div>
                   <div className="mb-2">
-                    <label className="form-label">{t('Phone')} *</label>
+                    <label className="form-label">{t('phone')} *</label>
                     <input
                       className={installmentControlClass('customer.phone')}
                       type="tel"
@@ -1274,12 +1459,12 @@ function SellItems() {
                     />
                     {installmentFieldFeedback(
                       'customer.phone',
-                      t('Phone is required'),
-                      t('Must differ from witness phone')
+                      t('posPhoneRequired'),
+                      t('posDifferFromWitnessPhone')
                     )}
                   </div>
                   <div className="mb-2">
-                    <label className="form-label">{t('ID Card No')}</label>
+                    <label className="form-label">{t('posIdCardNo')}</label>
                     <input
                       className={installmentControlClass('customer.idCardNo')}
                       value={customer.idCardNo}
@@ -1292,13 +1477,13 @@ function SellItems() {
                     />
                     {installmentFieldFeedback(
                       'customer.idCardNo',
-                      t('ID card number is required'),
-                      t('Must differ from witness ID'),
-                      t(NIC_FORMAT_MESSAGE)
+                      t('posIdCardRequired'),
+                      t('posDifferFromWitnessId'),
+                      t('posNicFormat')
                     )}
                   </div>
                   <div className="mb-2">
-                    <label className="form-label">{t('Address')}</label>
+                    <label className="form-label">{t('address')}</label>
                     <input
                       className={installmentControlClass('customer.address')}
                       value={customer.address}
@@ -1306,7 +1491,7 @@ function SellItems() {
                     />
                   </div>
                   <div className="mb-2">
-                    <label className="form-label">{t('Email')}</label>
+                    <label className="form-label">{t('email')}</label>
                     <input
                       type="email"
                       className="form-control"
@@ -1320,13 +1505,13 @@ function SellItems() {
                     onClick={() => handleImageCapture('idImage', 'customer')}
                   >
                     <i className="bi bi-camera me-1"></i>
-                    {customer.idImage ? t('ID Captured') : t('Capture Customer ID')}
+                    {customer.idImage ? t('posIdCaptured') : t('posCaptureCustomerId')}
                   </button>
                 </div>
 
                 <div className="col-md-6">
                   <div className="d-flex align-items-center justify-content-between gap-2 mb-2">
-                    <h6 className="pos-installment-section-title mb-0">{t('Witness Details')}</h6>
+                    <h6 className="pos-installment-section-title mb-0">{t('posWitnessDetails')}</h6>
                     <div className="form-check mb-0">
                       <input
                         className="form-check-input"
@@ -1355,7 +1540,7 @@ function SellItems() {
                   {includeWitness ? (
                     <>
                   <div className="mb-2">
-                    <label className="form-label">{t('Witness Name')} *</label>
+                    <label className="form-label">{t('witnessName')} *</label>
                     <input
                       className={installmentControlClass('witness.name')}
                       value={witness.name}
@@ -1363,12 +1548,12 @@ function SellItems() {
                     />
                     {installmentFieldFeedback(
                       'witness.name',
-                      t('Witness name is required'),
-                      t('Must differ from customer name')
+                      t('posWitnessNameRequired'),
+                      t('posDifferFromCustomerName')
                     )}
                   </div>
                   <div className="mb-2">
-                    <label className="form-label">{t('Witness Phone')} *</label>
+                    <label className="form-label">{t('posWitnessPhone')} *</label>
                     <input
                       className={installmentControlClass('witness.phone')}
                       value={witness.phone}
@@ -1376,12 +1561,12 @@ function SellItems() {
                     />
                     {installmentFieldFeedback(
                       'witness.phone',
-                      t('Witness phone is required'),
-                      t('Must differ from customer phone')
+                      t('posWitnessPhoneRequired'),
+                      t('posDifferFromCustomerPhone')
                     )}
                   </div>
                   <div className="mb-2">
-                    <label className="form-label">{t('Witness ID')} *</label>
+                    <label className="form-label">{t('posWitnessId')} *</label>
                     <input
                       className={installmentControlClass('witness.idCardNo')}
                       value={witness.idCardNo}
@@ -1394,19 +1579,19 @@ function SellItems() {
                     />
                     {installmentFieldFeedback(
                       'witness.idCardNo',
-                      t('Witness ID is required'),
-                      t('Must differ from customer ID'),
-                      t(NIC_FORMAT_MESSAGE)
+                      t('posWitnessIdRequired'),
+                      t('posDifferFromCustomerId'),
+                      t('posNicFormat')
                     )}
                   </div>
                   <div className="mb-2">
-                    <label className="form-label">{t('Witness Address')} *</label>
+                    <label className="form-label">{t('posWitnessAddress')} *</label>
                     <input
                       className={installmentControlClass('witness.address')}
                       value={witness.address}
                       onChange={(e) => setWitness({ ...witness, address: e.target.value })}
                     />
-                    {installmentFieldFeedback('witness.address', t('Witness address is required'))}
+                    {installmentFieldFeedback('witness.address', t('posWitnessAddressRequired'))}
                   </div>
                   <button
                     type="button"
@@ -1414,7 +1599,7 @@ function SellItems() {
                     onClick={() => handleImageCapture('idImage', 'witness')}
                   >
                     <i className="bi bi-camera me-1"></i>
-                    {witness.idImage ? t('ID Captured') : t('Capture Witness ID')}
+                    {witness.idImage ? t('posIdCaptured') : t('posCaptureWitnessId')}
                   </button>
                     </>
                   ) : (
@@ -1433,10 +1618,10 @@ function SellItems() {
 
               <hr className="my-4" />
 
-              <h6 className="pos-installment-section-title">{t('Payment Terms')}</h6>
+              <h6 className="pos-installment-section-title">{t('posPaymentTerms')}</h6>
               <div className="row g-3">
                 <div className="col-sm-6">
-                  <label className="form-label">{t('Down Payment')} *</label>
+                  <label className="form-label">{t('downPayment')} *</label>
                   <input
                     type="number"
                     min="0"
@@ -1447,12 +1632,12 @@ function SellItems() {
                   />
                   {installmentFieldFeedback(
                     'downPayment',
-                    t('Enter a valid down payment'),
-                    t('Down payment must be less than order total')
+                    t('posValidDownPayment'),
+                    t('posDownPaymentTooHigh')
                   )}
                 </div>
                 <div className="col-sm-6">
-                  <label className="form-label">{t('Installment Period')} *</label>
+                  <label className="form-label">{t('installmentPeriod')} *</label>
                   <select
                     className="form-select"
                     value={installmentMonths}
@@ -1471,27 +1656,27 @@ function SellItems() {
               {installmentPreview && (
                 <div className="pos-installment-preview mt-3">
                   <div className="preview-row">
-                    <span>{t('Total')}</span>
+                    <span>{t('total')}</span>
                     <span>{formatMoney(installmentPreview.total)}</span>
                   </div>
                   <div className="preview-row">
-                    <span>{t('Down Payment')}</span>
+                    <span>{t('downPayment')}</span>
                     <span>{formatMoney(installmentPreview.downPayment)}</span>
                   </div>
                   <div className="preview-row">
-                    <span>{t('Remaining')}</span>
+                    <span>{t('remaining')}</span>
                     <span>{formatMoney(installmentPreview.remaining)}</span>
                   </div>
                   <div className="preview-row">
-                    <span>{t('Interest')} ({installmentPreview.interestRate}%)</span>
+                    <span>{t('interest')} ({installmentPreview.interestRate}%)</span>
                     <span>{formatMoney(installmentPreview.interestAmount)}</span>
                   </div>
                   <div className="preview-row highlight">
-                    <span>{t('Total with Interest')}</span>
+                    <span>{t('posTotalWithInterest')}</span>
                     <span>{formatMoney(installmentPreview.totalWithInterest)}</span>
                   </div>
                   <div className="preview-row highlight">
-                    <span>{t('Monthly Payment')}</span>
+                    <span>{t('monthlyPayment')}</span>
                     <span>{formatMoney(installmentPreview.monthlyPayment)}</span>
                   </div>
                 </div>
@@ -1512,7 +1697,7 @@ function SellItems() {
                 disabled={processing || Boolean(witnessDuplicateError)}
                 onClick={handleInstallmentSaleCheckout}
               >
-                {processing ? t('Processing...') : `📋 ${t('Create Installment')}`}
+                {processing ? t('posProcessing') : `📋 ${t('posCreateInstallment')}`}
               </button>
             </div>
           </div>
@@ -1524,18 +1709,13 @@ function SellItems() {
   const renderOrderPanel = () => (
     <aside className="pos-order-panel">
       <div className="pos-order-header">
-        <h6>{mode === 'payment' ? t('Record Payment') : t('Order List')}</h6>
+        <h6>{mode === 'payment' ? t('recordPayment') : t('posOrderList')}</h6>
         <div className="d-flex align-items-center gap-2">
           {mode !== 'payment' && <span className="pos-order-id">{orderRef}</span>}
           <span className="pos-timer">
             <i className="bi bi-clock"></i>
             {formatTimer(elapsed)}
           </span>
-          {mode !== 'payment' && bill.length > 0 && (
-            <button type="button" className="pos-order-clear" onClick={clearBill} title="Clear order">
-              <i className="bi bi-trash"></i>
-            </button>
-          )}
         </div>
       </div>
 
@@ -1559,7 +1739,7 @@ function SellItems() {
                   memberLookupStatus === 'matched' ? ' is-member' : ''
                 }`}
               >
-                {memberLookupStatus === 'loading'
+                {memberLookupStatus === 'loading' || memberLookupPending
                   ? t('lookingUpMember')
                   : memberLookupStatus === 'matched'
                     ? memberCustomer?.name || memberCustomer?.phone || t('memberCustomer')
@@ -1567,6 +1747,12 @@ function SellItems() {
                       ? t('noMemberForPhone')
                       : t('walkInCustomer')}
               </span>
+              {hasMemberOverdue ? (
+                <span className="pos-customer-overdue">
+                  <i className="bi bi-exclamation-triangle-fill"></i>
+                  {t('memberOverdueShort', { count: memberOverdue.count })}
+                </span>
+              ) : null}
             </div>
             {hasHeldBill && (
               <button
@@ -1584,22 +1770,22 @@ function SellItems() {
             {bill.length === 0 ? (
               <div className="pos-order-empty">
                 <i className="bi bi-cart3 d-block fs-2 mb-2"></i>
-                {t('No items in bill')}
+                {t('posNoItemsInBill')}
               </div>
             ) : (
               bill.map((item) => (
                 <div key={item.id} className="pos-order-item">
                   <div className="pos-order-item-info">
                     <span className="pos-order-item-thumb">
-                      <ProductThumbnail item={item} categories={categories} size={22} />
+                      <ProductThumbnail item={item} categories={categories} size={14} />
                     </span>
                     <span className="pos-order-item-name">{item.name}</span>
                     <button
                       type="button"
                       className="pos-order-item-remove"
                       onClick={() => removeFromBill(item.id)}
-                      title={t('Remove item')}
-                      aria-label={t('Remove item')}
+                      title={t('posRemoveItem')}
+                      aria-label={t('posRemoveItem')}
                     >
                       <i className="bi bi-x-lg"></i>
                     </button>
@@ -1616,8 +1802,29 @@ function SellItems() {
           </div>
 
           <div className="pos-summary">
+            <div className="pos-adjust-toggles">
+              <button
+                type="button"
+                className={`pos-adjust-toggle${shippingEnabled ? ' active' : ''}`}
+                aria-pressed={shippingEnabled}
+                onClick={toggleShipping}
+              >
+                <i className={`bi ${shippingEnabled ? 'bi-check2' : 'bi-plus-lg'}`}></i>
+                {t('posShipping')}
+              </button>
+              <button
+                type="button"
+                className={`pos-adjust-toggle discount${discountEnabled ? ' active' : ''}`}
+                aria-pressed={discountEnabled}
+                onClick={toggleDiscount}
+              >
+                <i className={`bi ${discountEnabled ? 'bi-check2' : 'bi-plus-lg'}`}></i>
+                {t('Discount')}
+              </button>
+            </div>
+            {shippingEnabled && (
             <div className="pos-summary-row">
-              <span>{t('Shipping')}</span>
+              <span>{t('posShipping')}</span>
               <div className="pos-summary-fields">
                 <div className="pos-summary-input-wrap">
                   <span className="pos-summary-currency">{currency?.symbol}</span>
@@ -1628,7 +1835,7 @@ function SellItems() {
                     className="pos-summary-input"
                     value={shipping}
                     placeholder="0.00"
-                    aria-label={t('Shipping')}
+                    aria-label={t('posShipping')}
                     onChange={(e) => setShipping(e.target.value)}
                   />
                 </div>
@@ -1641,13 +1848,15 @@ function SellItems() {
                     className="pos-summary-input pos-summary-input-pct"
                     value={shippingPercent}
                     placeholder="0"
-                    aria-label={`${t('Shipping')} %`}
+                    aria-label={`${t('posShipping')} %`}
                     onChange={(e) => setShippingPercent(e.target.value)}
                   />
                   <span className="pos-summary-currency">%</span>
                 </div>
               </div>
             </div>
+            )}
+            {discountEnabled && (
             <div className="pos-summary-row discount">
               <span>{t('Discount')}</span>
               <div className="pos-summary-fields">
@@ -1668,7 +1877,7 @@ function SellItems() {
                   <input
                     type="number"
                     min="0"
-                    max="100"
+                    max="5"
                     step="0.01"
                     className="pos-summary-input pos-summary-input-pct pos-summary-input-discount"
                     value={discountPercent}
@@ -1680,8 +1889,43 @@ function SellItems() {
                 </div>
               </div>
             </div>
+            )}
+            {discountEnabled && (
+            <p className="pos-discount-note">
+              Maximum discount is 5%{discountGate.capAmount > 0 ? ` (${formatMoney(discountGate.capAmount)})` : ''}.
+              {discountGate.limit < 5 ? ` You can discount up to ${discountGate.limit}% without a manager.` : ''}
+            </p>
+            )}
+            {discountGate.overCeiling ? (
+              <p className="small text-danger mb-0 px-1">Discount cannot exceed 5% of the bill.</p>
+            ) : null}
+            {discountGate.needsApproval ? (
+              <div className="px-1 mt-2">
+                <p className="small mb-2">This discount is above your limit. A manager must approve it.</p>
+                <input
+                  type="text"
+                  className="form-control form-control-sm mb-2"
+                  maxLength={200}
+                  placeholder="Reason"
+                  aria-label="Discount reason"
+                  value={discountReason}
+                  onChange={(e) => setDiscountReason(e.target.value)}
+                />
+                <input
+                  type="password"
+                  className="form-control form-control-sm"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={8}
+                  placeholder="Manager PIN"
+                  aria-label="Manager PIN"
+                  value={managerPin}
+                  onChange={(e) => setManagerPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                />
+              </div>
+            ) : null}
             <div className="pos-summary-total">
-              <span>{t('Total')}</span>
+              <span>{t('total')}</span>
               <span>{formatMoney(total)}</span>
             </div>
           </div>
@@ -1689,16 +1933,23 @@ function SellItems() {
           <button
             type="button"
             className="pos-checkout-btn"
-            disabled={processing || (mode !== 'payment' && bill.length === 0)}
+            disabled={
+              processing ||
+              (mode !== 'payment' && bill.length === 0) ||
+              (memberLookupPending && (mode === 'cash' || mode === 'installment')) ||
+              ((mode === 'cash' || mode === 'installment') &&
+                (discountGate.overCeiling ||
+                  (discountGate.needsApproval && (!discountReason.trim() || !/^\d{6,8}$/.test(managerPin)))))
+            }
             onClick={handlePaymentAction}
           >
             {processing
-              ? t('Processing...')
+              ? t('posProcessing')
               : mode === 'cash'
-                ? `💳 ${t('Complete Sale')}`
+                ? `💳 ${t('posCompleteSale')}`
                 : mode === 'installment'
-                  ? `📋 ${t('Create Installment')}`
-                  : t('Record Payment')}
+                  ? `📋 ${t('posCreateInstallment')}`
+                  : t('recordPayment')}
           </button>
         </>
       )}
@@ -1710,20 +1961,20 @@ function SellItems() {
             <div className="mt-1">
               <span className="order-id-badge">{formatOrderId(selectedPlan.order_number, selectedPlan.sale_id, selectedPlan.id)}</span>
             </div>
-            <div>{t('Remaining')}: {formatMoney(selectedPlan.total_with_interest - selectedPlan.paid_amount)}</div>
+            <div>{t('remaining')}: {formatMoney(selectedPlan.total_with_interest - selectedPlan.paid_amount)}</div>
           </div>
-          <label className="form-label">{t('Payment Amount')}</label>
+          <label className="form-label">{t('paymentAmount')}</label>
           <input type="number" className="form-control mb-2" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} />
-          <label className="form-label">{t('Notes (Optional)')}</label>
+          <label className="form-label">{t('posNotesOptional')}</label>
           <textarea className="form-control mb-3" rows={2} value={paymentNotes} onChange={(e) => setPaymentNotes(e.target.value)} />
           <button type="button" className="pos-checkout-btn" disabled={!paymentAmount || processing} onClick={handleInstallmentPayment}>
-            {processing ? t('Processing...') : t('Record Payment')}
+            {processing ? t('posProcessing') : t('recordPayment')}
           </button>
         </div>
       )}
 
       {mode === 'payment' && !selectedPlan && (
-        <div className="pos-order-empty">{t('Select an installment plan to record payment')}</div>
+        <div className="pos-order-empty">{t('posSelectPlan')}</div>
       )}
     </aside>
   );
@@ -1741,21 +1992,25 @@ function SellItems() {
     <div className="pos-page">
       <div className="pos-mode-bar">
         <button type="button" className={`pos-mode-btn${mode === 'cash' ? ' active' : ''}`} onClick={() => setMode('cash')}>
-          💰 {t('Cash Sale')}
+          💰 {t('cashSale')}
         </button>
-        <button
-          type="button"
-          className={`pos-mode-btn${mode === 'installment' ? ' active' : ''}`}
-          onClick={() => {
-            setMode('installment');
-            setShowInstallmentModal(false);
-          }}
-        >
-          📋 {t('Installment Sale')}
-        </button>
-        <button type="button" className={`pos-mode-btn${mode === 'payment' ? ' active' : ''}`} onClick={() => setMode('payment')}>
-          💳 {t('Installment Payment')}
-        </button>
+        {installmentsOn && (
+          <button
+            type="button"
+            className={`pos-mode-btn${mode === 'installment' ? ' active' : ''}`}
+            onClick={() => {
+              setMode('installment');
+              setShowInstallmentModal(false);
+            }}
+          >
+            📋 {t('installmentSale')}
+          </button>
+        )}
+        {installmentsOn && (
+          <button type="button" className={`pos-mode-btn${mode === 'payment' ? ' active' : ''}`} onClick={() => setMode('payment')}>
+            💳 {t('posInstallmentPayment')}
+          </button>
+        )}
         <button type="button" className={`pos-mode-btn${mode === 'return' ? ' active' : ''}`} onClick={() => setMode('return')}>
           ↩️ {t('Return')}
         </button>
@@ -1781,7 +2036,7 @@ function SellItems() {
                 </button>
               )}
               <button type="button" className="pos-action-btn pos-action-void" onClick={clearBill}>
-                Void
+                {t('posVoid')}
               </button>
             </>
           )}
@@ -1799,7 +2054,7 @@ function SellItems() {
             <div className="pos-products-header">
               <div className="pos-welcome">
                 <h5>{t('Return bill')}</h5>
-                <p>{t('Find a sale by order number and return remaining items.')}</p>
+                <p>{t('posFindSaleToReturn')}</p>
               </div>
               <div className="pos-products-toolbar">
                 <form
@@ -1812,7 +2067,7 @@ function SellItems() {
                   <i className="bi bi-search"></i>
                   <input
                     type="text"
-                    placeholder={t('Order number e.g. ORD123456')}
+                    placeholder={t('posOrderNumberPlaceholder')}
                     value={returnSearch}
                     onChange={(e) => setReturnSearch(e.target.value)}
                   />
@@ -1832,20 +2087,20 @@ function SellItems() {
                 <div className="pos-return-meta">
                   <span className="order-id-badge">{formatOrderId(returnOrder.order_number)}</span>
                   <span className="small text-muted">
-                    {returnOrder.payment_type === 'installment' ? t('Installment') : t('Cash')}
+                    {returnOrder.payment_type === 'installment' ? t('installment') : t('cash')}
                     {returnOrder.sale_date ? ` · ${new Date(returnOrder.sale_date).toLocaleString()}` : ''}
                   </span>
                 </div>
                 <p className="pos-return-note small text-muted">
                   {returnType === 'warranty'
-                    ? t('Warranty replaces 1 for 1 from sellable stock. No cash is paid. The returned item goes to return stock.')
+                    ? t('posWarrantyHelp')
                     : returnType === 'defect'
-                      ? t('Defect returns go to return stock. No cash is paid.')
-                      : t('Cash refunds update the till. Returned items go to return stock, not the shop floor.')}
+                      ? t('posDefectHelp')
+                      : t('posCashHelp')}
                 </p>
                 {returnType === 'cash' && (
                   <p className="pos-return-note small text-muted">
-                    {t('Refund uses the stored item price. Shipping or promotions on the original receipt are not reversed.')}
+                    {t('posRefundPriceHelp')}
                   </p>
                 )}
                 {(returnOrder.lines || []).map((line) => (
@@ -1943,21 +2198,66 @@ function SellItems() {
                   <strong>{formatMoney(returnPreview.unpaidAfter)}</strong>
                 </div>
               )}
-              <label className="form-label mt-3">{t('Reason (optional)')}</label>
+              <label className="form-label mt-3">{t('reason')}</label>
               <textarea
                 className="form-control"
                 rows={2}
                 value={returnReason}
                 onChange={(e) => setReturnReason(e.target.value)}
+                maxLength={200}
               />
+              {returnGate.needsWarranty && (
+                <>
+                  <label className="form-label mt-3">{t('warrantyPeriod')}</label>
+                  <div className="pos-return-types">
+                    {[12, 24].map((months) => (
+                      <label key={months} className="pos-return-type-option">
+                        <input
+                          type="radio"
+                          name="warrantyMonths"
+                          checked={Number(returnWarrantyMonths) === months}
+                          onChange={() => setReturnWarrantyMonths(String(months))}
+                        />
+                        <span>{t('warrantyMonthsLabel', { months })}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <label className="form-label mt-3" htmlFor="return-receipt-id">{t('salesReceiptId')}</label>
+                  <input
+                    id="return-receipt-id"
+                    className="form-control"
+                    value={returnReceiptId}
+                    onChange={(e) => setReturnReceiptId(e.target.value)}
+                    autoCapitalize="characters"
+                  />
+                </>
+              )}
+              {returnGate.needsManager && (
+                <>
+                  <label className="form-label mt-3" htmlFor="return-manager-pin">{t('managerPin')}</label>
+                  <input
+                    id="return-manager-pin"
+                    className="form-control"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={8}
+                    value={returnManagerPin}
+                    onChange={(e) => setReturnManagerPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  />
+                </>
+              )}
+              {selectedReturnLines.length > 0 && returnGate.message ? (
+                <p className="small text-danger mt-2 mb-0">{returnGate.message}</p>
+              ) : null}
             </div>
             <button
               type="button"
               className="pos-checkout-btn"
-              disabled={processing || selectedReturnLines.length === 0}
+              disabled={processing || selectedReturnLines.length === 0 || !returnGate.ok}
               onClick={handleProcessReturn}
             >
-              {processing ? t('Processing...') : t('Process return')}
+              {processing ? t('posProcessing') : t('Process return')}
             </button>
           </aside>
         </div>
@@ -1966,15 +2266,15 @@ function SellItems() {
           <div className="pos-plans-area">
             <div className="pos-products-header">
               <div className="pos-welcome">
-                <h5>{t('Installment Payment')}</h5>
-                <p>{t('Select an installment plan to record payment.')}</p>
+                <h5>{t('posInstallmentPayment')}</h5>
+                <p>{t('posSelectPlan')}</p>
               </div>
               <div className="pos-products-toolbar">
                 <div className="pos-search-wrap">
                   <i className="bi bi-search"></i>
                   <input
                     type="text"
-                    placeholder={t('Search by customer name or NIC...')}
+                    placeholder={t('posPlanSearch')}
                     value={planSearch}
                     onChange={(e) => setPlanSearch(e.target.value)}
                   />
@@ -1983,7 +2283,7 @@ function SellItems() {
             </div>
             <div className="pos-plans-grid">
               {filteredPlans.length === 0 ? (
-                <p className="text-muted">{t('No installment plans available')}</p>
+                <p className="text-muted">{t('posNoPlans')}</p>
               ) : (
                 filteredPlans.map((plan) => (
                   <button
@@ -1992,13 +2292,13 @@ function SellItems() {
                     className={`pos-plan-card${selectedPlan?.id === plan.id ? ' selected' : ''}`}
                     onClick={() => setSelectedPlan(plan)}
                   >
-                    <div className="fw-bold">{plan.customer_name}</div>
+                    <div className="fw-bold">{plan.customer_name || plan.customer_phone || '—'}</div>
                     <div className="small mt-1">
                       <span className="order-id-badge">{formatOrderId(plan.order_number, plan.sale_id, plan.id)}</span>
                     </div>
                     {plan.customer_id_card && <div className="small text-muted">NIC: {plan.customer_id_card}</div>}
                     <div className="small mt-2">
-                      {t('Remaining')}: {formatMoney(plan.total_with_interest - plan.paid_amount)}
+                      {t('remaining')}: {formatMoney(plan.total_with_interest - plan.paid_amount)}
                     </div>
                   </button>
                 ))
@@ -2012,8 +2312,11 @@ function SellItems() {
           <aside className="pos-categories">
             <button
               type="button"
-              className={`pos-cat-item${!selectedCategory ? ' active' : ''}`}
-              onClick={() => handleCategorySelect(null)}
+              className={`pos-cat-item${browseAll && !selectedCategory ? ' active' : ''}`}
+              onClick={() => {
+                setBrowseAll(true);
+                setSelectedCategory(null);
+              }}
             >
               <i className="bi bi-grid"></i>
               {t('All')}
@@ -2034,6 +2337,12 @@ function SellItems() {
           <section className="pos-products">
             <div className="pos-products-header">
               <div className="pos-products-toolbar">
+                {selectedCategory ? (
+                  <button type="button" className="pos-cat-back" onClick={() => handleCategorySelect(null)}>
+                    <i className="bi bi-arrow-left"></i>
+                    {selectedCategory.name}
+                  </button>
+                ) : null}
                 <div className="pos-search-wrap">
                   <i className="bi bi-search"></i>
                   <input
@@ -2047,13 +2356,38 @@ function SellItems() {
             </div>
 
             <div className="pos-product-grid-wrap">
+              {showCategoryHome ? (
+                <div className="pos-category-grid">
+                  {categories
+                    .filter((cat) => (categoryCounts.get(String(cat.id)) || 0) > 0)
+                    .map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className="pos-category-card"
+                      onClick={() => handleCategorySelect(cat)}
+                    >
+                      <CategoryIcon name={cat.icon} size={28} />
+                      <span className="pos-category-name">{cat.name}</span>
+                      <span className="pos-category-count">{categoryCounts.get(String(cat.id)) || 0}</span>
+                    </button>
+                  ))}
+                  {(categoryCounts.get('other') || 0) > 0 ? (
+                    <button
+                      type="button"
+                      className="pos-category-card"
+                      onClick={() => handleCategorySelect({ id: 'other', name: t('other'), icon: 'BsGrid' })}
+                    >
+                      <CategoryIcon name="BsGrid" size={28} />
+                      <span className="pos-category-name">{t('other')}</span>
+                      <span className="pos-category-count">{categoryCounts.get('other')}</span>
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
               <div className="pos-product-grid">
                 {displayItems.length === 0 ? (
-                  <p className="text-muted py-4">
-                    {mode === 'installment' && !selectedCategory
-                      ? t('Choose a category to view items.')
-                      : t('No items found')}
-                  </p>
+                  <p className="text-muted py-4">{t('No items found')}</p>
                 ) : (
                   displayItems.map((item) => {
                     const inBill = bill.find((b) => b.id === item.id);
@@ -2111,6 +2445,7 @@ function SellItems() {
                   })
                 )}
               </div>
+              )}
             </div>
           </section>
 

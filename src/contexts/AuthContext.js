@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { authService, PERMISSIONS } from '../services';
 import { resolveHomePath } from '../utils/authRouting';
+import { userHasModule } from '../utils/modules';
 
 const AuthContext = createContext(null);
 
@@ -13,6 +15,7 @@ export const useAuth = () => {
 };
 
 export const AuthProvider = ({ children }) => {
+  const { t } = useTranslation();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -45,14 +48,14 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const login = async (email, password) => {
-    const data = await authService.login(email, password);
+  const login = async (email, password, captchaToken) => {
+    const data = await authService.login(email, password, captchaToken);
     setUser(data.user);
     return data;
   };
 
-  const loginPin = async (email, pin, tenantId, branchId) => {
-    const data = await authService.loginPin(email, pin, tenantId, branchId);
+  const loginPin = async (email, pin, tenantId, branchId, captchaToken) => {
+    const data = await authService.loginPin(email, pin, tenantId, branchId, captchaToken);
     setUser(data.user);
     return data;
   };
@@ -86,10 +89,10 @@ export const AuthProvider = ({ children }) => {
 
   const isSuperAdmin = hasRole('SUPER_ADMIN');
 
+  // Tenant admin only. inventory:manage is stock work and must not unlock profit or admin screens.
   const isAdmin =
     !!user &&
     (hasPermission([
-      PERMISSIONS.INVENTORY_MANAGE,
       PERMISSIONS.SETTINGS_MANAGE,
       PERMISSIONS.USERS_MANAGE,
       PERMISSIONS.PLATFORM_MANAGE,
@@ -110,6 +113,17 @@ export const AuthProvider = ({ children }) => {
   const canManagePlatform =
     !!user && hasPermission([PERMISSIONS.ROLES_MANAGE, PERMISSIONS.PLATFORM_MANAGE]);
 
+  const hasModule = (key) => userHasModule(user, key);
+
+  /** Venue wording (Courts, Zones) with a per-language override, falling back to the normal string. */
+  const term = (key) => {
+    const fallback = t(key);
+    const venue = user?.venueProfile;
+    const own = venue?.type ? venue.terms?.[key] : null;
+    if (!own) return fallback;
+    return t(`venue_${venue.type}_${key}`, { defaultValue: own });
+  };
+
   const value = {
     user,
     login,
@@ -126,6 +140,8 @@ export const AuthProvider = ({ children }) => {
     canManagePlatform,
     hasRole,
     hasPermission,
+    hasModule,
+    term,
     refreshUser,
   };
 

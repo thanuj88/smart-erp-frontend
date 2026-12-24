@@ -38,7 +38,38 @@ export function promotionMatchesItem(promo, item) {
   return false;
 }
 
-const SPECIFICITY = { items: 3, categories: 2, all: 1 };
+const SPECIFICITY = { items: 3, packages: 3, categories: 2, all: 1 };
+
+export function promotionMatchesPackage(promo, packageId) {
+  if (!promo) return false;
+  const applies = promo.applies_to || 'all';
+  if (applies === 'all') return true;
+  if (applies === 'packages') {
+    return (promo.package_ids || []).map(String).includes(String(packageId ?? ''));
+  }
+  return false;
+}
+
+export function getBestPackagePromotion(packageId, promotions = []) {
+  const matches = (promotions || []).filter((promo) => promotionMatchesPackage(promo, packageId));
+  if (matches.length === 0) return null;
+  return [...matches].sort((a, b) => {
+    const byPercent = Number(b.percent || 0) - Number(a.percent || 0);
+    if (byPercent !== 0) return byPercent;
+    return (SPECIFICITY[b.applies_to] || 0) - (SPECIFICITY[a.applies_to] || 0);
+  })[0];
+}
+
+export function applyPackagePrice(listPrice, packageId, promotions = []) {
+  const price = Number(listPrice) || 0;
+  const promotion = getBestPackagePromotion(packageId, promotions);
+  if (!promotion) return { listPrice: price, price, promotion: null };
+  return {
+    listPrice: price,
+    price: roundMoney(price * (1 - Number(promotion.percent || 0) / 100)),
+    promotion,
+  };
+}
 
 export function getBestPromotion(item, promotions = []) {
   const matches = (promotions || []).filter((promo) => promotionMatchesItem(promo, item));

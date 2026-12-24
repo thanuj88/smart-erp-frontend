@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { authService } from '../services';
 import { useTranslation } from 'react-i18next';
 import AuthLayout, { AuthFooterLink } from '../components/AuthLayout';
 import LanguageToggle from '../components/LanguageToggle';
+import Captcha, { getCaptchaToken } from '../components/Captcha';
 import { APP_CONFIG } from '../config/app';
 import useAuthBodyClass from '../hooks/useAuthBodyClass';
 import { resolveHomePath } from '../utils/authRouting';
@@ -19,6 +21,8 @@ const Login = () => {
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resendState, setResendState] = useState('idle');
+  const [captchaRequired, setCaptchaRequired] = useState(false);
   const { login, loginPin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -26,15 +30,33 @@ const Login = () => {
   const registered = location.state?.registered;
   const verified = location.state?.verified;
 
+  // The server asks for a CAPTCHA after repeated failures. v3 issues a fresh token on each submit.
+  const noteCaptchaOutcome = (err) => {
+    if (err.response?.data?.captchaRequired) setCaptchaRequired(true);
+  };
+
+  const captchaForLogin = async (action) => {
+    if (!captchaRequired) return undefined;
+    try {
+      return await getCaptchaToken(action);
+    } catch {
+      const error = new Error('Could not verify reCAPTCHA. Please try again.');
+      error.captchaClientFailure = true;
+      throw error;
+    }
+  };
+
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const data = await login(email, password);
+      const captchaToken = await captchaForLogin('login');
+      const data = await login(email, password, captchaToken);
       navigate(resolveHomePath(data.user), { replace: true });
     } catch (err) {
-      setError(err.response?.data?.error || 'Login failed. Please try again.');
+      noteCaptchaOutcome(err);
+      setError(err.captchaClientFailure ? err.message : (err.response?.data?.error || 'Login failed. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -45,12 +67,28 @@ const Login = () => {
     setError('');
     setLoading(true);
     try {
-      const data = await loginPin(email, pin);
+      const captchaToken = await captchaForLogin('login_pin');
+      const data = await loginPin(email, pin, undefined, undefined, captchaToken);
       navigate(resolveHomePath(data.user), { replace: true });
     } catch (err) {
-      setError(err.response?.data?.error || 'PIN login failed.');
+      noteCaptchaOutcome(err);
+      setError(err.captchaClientFailure ? err.message : (err.response?.data?.error || 'PIN login failed.'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const needsVerification = /verify your email/i.test(error);
+
+  const handleResendVerification = async () => {
+    if (!email) return;
+    setResendState('sending');
+    try {
+      await authService.resendVerification(email);
+      setResendState('sent');
+    } catch {
+      setResendState('idle');
+      setError(t('resendVerificationFailed'));
     }
   };
 
@@ -102,6 +140,22 @@ const Login = () => {
         <div className="alert alert-danger auth-alert" role="alert">
           <i className="bi bi-exclamation-circle me-2"></i>
           {error}
+          {needsVerification && (
+            <div className="mt-2">
+              {resendState === 'sent' ? (
+                <span>{t('verificationResent')}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-link p-0 auth-link-accent small"
+                  onClick={handleResendVerification}
+                  disabled={resendState === 'sending' || !email}
+                >
+                  {t('resendVerification')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -170,6 +224,7 @@ const Login = () => {
             </Link>
           </div>
 
+          {captchaRequired && <Captcha />}
           <button type="submit" className="btn auth-btn-primary w-100" disabled={loading}>
             {loading ? t('signingIn') : t('signIn')}
           </button>
@@ -213,6 +268,7 @@ const Login = () => {
               disabled={loading}
             />
           </div>
+          {captchaRequired && <Captcha />}
           <button type="submit" className="btn auth-btn-primary w-100" disabled={loading}>
             {loading ? 'Signing in...' : 'Quick sign in'}
           </button>

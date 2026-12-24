@@ -4,6 +4,7 @@ import AuthLayout from '../components/AuthLayout';
 import useAuthBodyClass from '../hooks/useAuthBodyClass';
 import { APP_CONFIG } from '../config/app';
 import { authService } from '../services';
+import Captcha, { getCaptchaToken } from '../components/Captcha';
 
 const ForgotPassword = () => {
   useAuthBodyClass('simple');
@@ -18,7 +19,14 @@ const ForgotPassword = () => {
     setLoading(true);
     setError('');
     try {
-      await authService.forgotPassword(email);
+      let captchaToken;
+      try {
+        captchaToken = await getCaptchaToken('forgot_password');
+      } catch {
+        setError('Could not verify reCAPTCHA. Please try again.');
+        return;
+      }
+      await authService.forgotPassword(email, captchaToken);
       setSubmitted(true);
     } catch (err) {
       setError(err.response?.data?.error || 'Request failed. Please try again.');
@@ -67,7 +75,12 @@ const ForgotPassword = () => {
               <i className="bi bi-envelope auth-input-icon"></i>
             </div>
           </div>
-          <button type="submit" className="btn auth-btn-primary w-100 mb-3" disabled={loading}>
+          <Captcha />
+          <button
+            type="submit"
+            className="btn auth-btn-primary w-100 mb-3"
+            disabled={loading}
+          >
             {loading ? 'Sending...' : 'Send reset link'}
           </button>
         </form>

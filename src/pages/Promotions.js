@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { categoryService, itemService, promotionService } from '../services';
+import { categoryService, itemService, packageService, promotionService } from '../services';
 import PageHeader from '../components/PageHeader';
 import AdminAlerts from '../components/AdminAlerts';
 import AdminLoading from '../components/AdminLoading';
+import { useAuth } from '../contexts/AuthContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import PaginationBar from '../components/PaginationBar';
 import { usePagination } from '../hooks/usePagination';
@@ -17,6 +18,7 @@ const EMPTY_FORM = {
   applies_to: 'all',
   category_ids: [],
   item_ids: [],
+  package_ids: [],
   active: true,
 };
 
@@ -37,14 +39,19 @@ const STATUS_LABEL = {
 function Promotions() {
   const { t } = useTranslation();
   const { confirm } = useConfirm();
+  const { hasModule } = useAuth();
+  const inventoryOn = hasModule('inventory');
+  const bookingsOn = hasModule('bookings');
   const [promotions, setPromotions] = useState([]);
   const [categories, setCategories] = useState([]);
   const [items, setItems] = useState([]);
+  const [packages, setPackages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [itemSearch, setItemSearch] = useState('');
+  const [packageSearch, setPackageSearch] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -55,14 +62,16 @@ function Promotions() {
   const loadPage = async () => {
     try {
       setLoading(true);
-      const [promoData, categoryData, itemData] = await Promise.all([
+      const [promoData, categoryData, itemData, packageData] = await Promise.all([
         promotionService.getAll(),
-        categoryService.getAll(),
-        itemService.getAll(),
+        inventoryOn ? categoryService.getAll() : Promise.resolve([]),
+        inventoryOn ? itemService.getAll() : Promise.resolve([]),
+        bookingsOn ? packageService.list() : Promise.resolve([]),
       ]);
       setPromotions(promoData || []);
       setCategories(categoryData || []);
       setItems(itemData || []);
+      setPackages(packageData || []);
     } catch (err) {
       setError(t('Failed to load promotions'));
       console.error('Error loading promotions:', err);
@@ -72,6 +81,13 @@ function Promotions() {
   };
 
   const categoryName = (id) => categories.find((c) => String(c.id) === String(id))?.name || id;
+  const packageName = (id) => packages.find((pkg) => String(pkg.id) === String(id))?.name || id;
+
+  const allScopeLabel = () => {
+    if (bookingsOn && inventoryOn) return t('All items and packages');
+    if (bookingsOn) return t('All packages');
+    return t('All categories');
+  };
 
   const scopeLabel = (promo) => {
     if (promo.applies_to === 'categories') {
@@ -82,14 +98,30 @@ function Promotions() {
       const count = (promo.item_ids || []).length;
       return t('Selected items count', { count });
     }
-    return t('All categories');
+    if (promo.applies_to === 'packages') {
+      const names = (promo.package_ids || []).map(packageName);
+      return names.length ? names.join(', ') : t('Selected packages');
+    }
+    return allScopeLabel();
   };
+
+  const appliesOptions = [
+    ['all', allScopeLabel()],
+    ...(inventoryOn ? [['categories', t('Selected categories')], ['items', t('Selected items')]] : []),
+    ...(bookingsOn ? [['packages', t('Selected packages')]] : []),
+  ];
 
   const filteredItems = useMemo(() => {
     const q = itemSearch.trim().toLowerCase();
     if (!q) return items;
     return items.filter((item) => (item.name || '').toLowerCase().includes(q));
   }, [items, itemSearch]);
+
+  const filteredPackages = useMemo(() => {
+    const q = packageSearch.trim().toLowerCase();
+    if (!q) return packages;
+    return packages.filter((pkg) => (pkg.name || '').toLowerCase().includes(q));
+  }, [packages, packageSearch]);
 
   const {
     page,
@@ -104,12 +136,14 @@ function Promotions() {
     setShowModal(false);
     setEditing(null);
     setItemSearch('');
+    setPackageSearch('');
     setFormData({ ...EMPTY_FORM, start_date: localToday(), end_date: addDays(localToday(), 30) });
   };
 
   const handleAddNew = () => {
     setEditing(null);
     setItemSearch('');
+    setPackageSearch('');
     setFormData({ ...EMPTY_FORM, start_date: localToday(), end_date: addDays(localToday(), 30) });
     setShowModal(true);
   };
@@ -117,6 +151,7 @@ function Promotions() {
   const handleEdit = (promo) => {
     setEditing(promo);
     setItemSearch('');
+    setPackageSearch('');
     setFormData({
       name: promo.name || '',
       percent: promo.percent ?? '',
@@ -125,6 +160,7 @@ function Promotions() {
       applies_to: promo.applies_to || 'all',
       category_ids: (promo.category_ids || []).map(String),
       item_ids: (promo.item_ids || []).map(String),
+      package_ids: (promo.package_ids || []).map(String),
       active: promo.active !== false,
     });
     setShowModal(true);
@@ -152,6 +188,10 @@ function Promotions() {
       setError(t('Select at least one item'));
       return;
     }
+    if (formData.applies_to === 'packages' && formData.package_ids.length === 0) {
+      setError(t('Select at least one package'));
+      return;
+    }
     if (formData.end_date < formData.start_date) {
       setError(t('End date must be on or after the start date'));
       return;
@@ -165,6 +205,7 @@ function Promotions() {
       applies_to: formData.applies_to,
       category_ids: formData.applies_to === 'categories' ? formData.category_ids : [],
       item_ids: formData.applies_to === 'items' ? formData.item_ids : [],
+      package_ids: formData.applies_to === 'packages' ? formData.package_ids : [],
       active: formData.active,
     };
 
@@ -209,7 +250,11 @@ function Promotions() {
     <div className="container-fluid matte-page admin-page table-page">
       <PageHeader
         title={t('Promotions')}
-        subtitle={t('Create percentage promotions for categories or items.')}
+        subtitle={
+          bookingsOn
+            ? t('Create percentage promotions for packages, categories, or items.')
+            : t('Create percentage promotions for categories or items.')
+        }
         actions={
           <button type="button" onClick={handleAddNew} className="btn btn-primary">
             <i className="bi bi-plus-circle me-2"></i>
@@ -374,11 +419,7 @@ function Promotions() {
                     <div className="col-12">
                       <div className="fw-semibold mb-2">{t('Applies to')}</div>
                       <div className="d-flex flex-wrap gap-3">
-                        {[
-                          ['all', t('All categories')],
-                          ['categories', t('Selected categories')],
-                          ['items', t('Selected items')],
-                        ].map(([value, label]) => (
+                        {appliesOptions.map(([value, label]) => (
                           <label key={value} className="form-check">
                             <input
                               type="radio"
@@ -442,6 +483,35 @@ function Promotions() {
                                     <span className="text-muted small"> · {item.category}</span>
                                   ) : null}
                                 </span>
+                              </label>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {formData.applies_to === 'packages' && (
+                      <div className="col-12">
+                        <input
+                          type="search"
+                          className="form-control form-control-sm mb-2"
+                          placeholder={t('Search packages...')}
+                          value={packageSearch}
+                          onChange={(e) => setPackageSearch(e.target.value)}
+                        />
+                        <div className="border rounded p-2 promotion-picker">
+                          {filteredPackages.length === 0 ? (
+                            <p className="text-muted small mb-0">{t('noPackages')}</p>
+                          ) : (
+                            filteredPackages.map((pkg) => (
+                              <label key={pkg.id} className="form-check py-1">
+                                <input
+                                  type="checkbox"
+                                  className="form-check-input"
+                                  checked={formData.package_ids.includes(String(pkg.id))}
+                                  onChange={() => toggleId('package_ids', pkg.id)}
+                                />
+                                <span className="form-check-label">{pkg.name}</span>
                               </label>
                             ))
                           )}
