@@ -88,6 +88,8 @@ const en = {
   packageUpdated: 'Package updated.',
   packageDeleted: 'Package deleted.',
   packageSaveFailed: 'Could not save the package.',
+  packageNameRequired: 'Package name is required.',
+  chooseAtLeastOneZone: 'Choose at least one {{resource}}.',
   packagesLoadFailed: 'Could not load packages.',
   deletePackage: 'Delete package',
   deletePackageConfirm: 'Delete this package? It cannot be on an open booking.',

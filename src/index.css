@@ -180,6 +180,59 @@ body {
   overscroll-behavior: contain;
 }
 
+/* Package modal: same as Add when there are no questions.
+   Questions make the form taller, so the body scrolls and the footer stays on screen. */
+.package-modal-backdrop.has-questions {
+  overflow: hidden;
+}
+
+.modal.show .package-modal-dialog.has-questions {
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 24px);
+  margin-bottom: 12px;
+}
+
+.package-modal-dialog.has-questions .modal-content {
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 24px);
+  overflow: hidden;
+}
+
+.package-modal-dialog.has-questions .modal-content > form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 24px);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.package-modal-dialog.has-questions .modal-header,
+.package-modal-dialog.has-questions .modal-footer {
+  flex-shrink: 0;
+}
+
+.package-modal-dialog.has-questions .modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.package-number-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.15fr) minmax(0, 1.05fr) minmax(0, 1.35fr) minmax(0, 0.9fr);
+  gap: 1rem;
+  align-items: end;
+}
+
+.package-number-row .form-label {
+  white-space: nowrap;
+}
+
+@media (max-width: 767.98px) {
+  .package-number-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Add / edit zone modal — compact, sits closer to the top bar, no overlay scroll */
 .zone-modal-backdrop {
   overflow: hidden;
@@ -1828,6 +1881,70 @@ body {
 .promotion-picker {
   max-height: 220px;
   overflow-y: auto;
+}
+
+/* Add / edit promotion: keep the dialog on screen. The package list scrolls on its own. */
+.promotion-modal-backdrop {
+  overflow: hidden;
+}
+
+.modal.show .promotion-modal-dialog {
+  margin-top: calc(var(--dreams-topbar-height) + 4px);
+  margin-bottom: 8px;
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 12px);
+}
+
+.promotion-modal-dialog .modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 12px);
+  overflow: hidden;
+}
+
+.promotion-modal-dialog .modal-content > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.promotion-modal-dialog .modal-header,
+.promotion-modal-dialog .modal-footer {
+  flex-shrink: 0;
+  padding: 0.7rem 1rem;
+}
+
+.promotion-modal-dialog .modal-body {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0.8rem 1rem 0.6rem;
+}
+
+.promotion-package-picker {
+  max-height: min(220px, calc(100dvh - var(--dreams-topbar-height) - 26rem));
+  overflow-y: auto;
+}
+
+.promotion-package-picker.is-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 0.75rem;
+}
+
+.promotion-package-picker .form-check {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.promotion-package-picker .form-check-label {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+  .promotion-package-picker.is-two-col {
+    grid-template-columns: 1fr;
+  }
 }
 
 .admin-table thead th {
