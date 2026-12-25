@@ -9,9 +9,12 @@ import { useConfirm } from '../contexts/ConfirmContext';
 import { useTenantSettings } from '../contexts/TenantSettingsContext';
 import { bookingService, customerService, packageService, resourceService } from '../services';
 import { isEventVenue, usesBookingAdvance } from '../config/venueTypes';
-import { localDate, timeLabel, toOffsetIso, weekdayKey } from '../utils/bookingTime';
+import { isPastBooking, localDate, timeLabel, toOffsetIso, weekdayKey } from '../utils/bookingTime';
 import { visibleBounds, wallParts } from '../utils/bookingCalendar';
 import { placesAt } from '../utils/floorCapacity';
+import { phoneValidationMessage } from '../utils/phone';
+import { useCustomerPhoneMatch } from '../hooks/useCustomerPhoneMatch';
+import CustomerPhoneMatch from '../components/CustomerPhoneMatch';
 
 const WAITING = new Set(['pending', 'reserved']);
 
@@ -39,7 +42,7 @@ function resourcesForPackage(pkg, resources) {
   return matched.length ? matched : resources;
 }
 
-function startTimesFor(resource, date, durationMinutes) {
+function startTimesFor(resource, date, durationMinutes, now = new Date()) {
   if (!resource || !date) return [];
   const hours = resource.opening_hours?.[weekdayKey(date)];
   if (!hours?.open || !hours?.close) return [];
@@ -50,7 +53,8 @@ function startTimesFor(resource, date, durationMinutes) {
   const duration = Math.max(30, Number(durationMinutes) || 60);
   const times = [];
   for (let minutes = open; minutes + duration <= close; minutes += 30) {
-    times.push(timeLabel(minutes));
+    const label = timeLabel(minutes);
+    if (!isPastBooking(date, label, now)) times.push(label);
   }
   return times;
 }
@@ -63,6 +67,8 @@ function emptyForm(packages, resources, date, minutes, collectAdvance) {
   const percent = collectAdvance && Number.isFinite(Number(pkg?.advance_percent))
     ? Number(pkg.advance_percent)
     : collectAdvance ? 25 : 0;
+  const today = localDate();
+  const bookingDate = date && date >= today ? date : today;
   const start = Number.isFinite(minutes) ? timeLabel(minutes - (minutes % 30)) : '';
   return {
     customer_name: '',
@@ -71,8 +77,8 @@ function emptyForm(packages, resources, date, minutes, collectAdvance) {
     child_name: '',
     package_id: pkg ? String(pkg.id) : '',
     resource_id: resource ? String(resource.id) : '',
-    date: date || localDate(),
-    start_time: start,
+    date: bookingDate,
+    start_time: start && !isPastBooking(bookingDate, start) ? start : '',
     child_count: '10',
     adult_count: '10',
     players: String(pkg?.included_people || 1),
@@ -92,7 +98,7 @@ function Bookings() {
   const { term, user } = useAuth();
   const eventVenue = isEventVenue(user?.venueProfile?.type);
   const collectAdvance = usesBookingAdvance(user?.venueProfile?.type);
-  const { formatMoney, symbol } = useTenantSettings();
+  const { formatMoney, symbol, settings } = useTenantSettings();
   const [view, setView] = useState('week');
   const [anchor, setAnchor] = useState(localDate());
   const [resources, setResources] = useState([]);
@@ -106,6 +112,13 @@ function Bookings() {
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(null);
   const [formError, setFormError] = useState('');
+  const [addCustomer, setAddCustomer] = useState(false);
+  const phoneMatch = useCustomerPhoneMatch(form?.customer_phone, showModal);
+  const alreadyCustomer = phoneMatch.status === 'matched';
+  const matchedName = alreadyCustomer
+    ? String(phoneMatch.customer?.name || '').trim()
+    : '';
+  const nameLocked = Boolean(matchedName);
   const [dayBookings, setDayBookings] = useState([]);
   const bounds = useMemo(() => visibleBounds(anchor, view), [anchor, view]);
 
@@ -186,10 +199,11 @@ function Bookings() {
     ? (Number(selectedResource?.capacity) || requestedPeople)
     : requestedPeople;
   const peopleWord = term('people').toLowerCase();
-  const timeOptions = form?.start_time && !startTimes.includes(form.start_time)
-    ? [...startTimes, form.start_time].sort()
-    : startTimes;
-  const selectedPlaces = form?.start_time
+  const timeOptions = startTimes;
+  const pastBlocked = Boolean(form?.date) && (
+    form.date < localDate() || (form.start_time && isPastBooking(form.date, form.start_time))
+  );
+  const selectedPlaces = form?.start_time && !pastBlocked
     ? placesAt(
       dayBookings,
       selectedResource,
@@ -200,6 +214,7 @@ function Bookings() {
     )
     : null;
   const timeBlocked = Boolean(form?.start_time) && selectedPlaces && selectedPlaces.remaining < requestedPlaces;
+  const checkinWarning = timeBlocked && (selectedPlaces.inside || 0) > 0;
 
   const applyPackage = (packageId, current) => {
     const pkg = packages.find((item) => String(item.id) === String(packageId));
@@ -225,6 +240,7 @@ function Bookings() {
     if (activeResources.length === 0) return;
     setForm(emptyForm(packages, activeResources, date, minutes, collectAdvance));
     setFormError('');
+    setAddCustomer(false);
     setShowModal(true);
   };
 
@@ -242,14 +258,43 @@ function Bookings() {
     }
   };
 
+  useEffect(() => {
+    if (!phoneMatch.customer) return;
+    setForm((prev) => (prev ? {
+      ...prev,
+      customer_id: phoneMatch.customer.id || prev.customer_id,
+      customer_name: phoneMatch.customer.name || prev.customer_name,
+    } : prev));
+  }, [phoneMatch.customer]);
+
+  useEffect(() => {
+    if (alreadyCustomer) setAddCustomer(false);
+  }, [alreadyCustomer]);
+
   const create = async (event) => {
     event.preventDefault();
     setError('');
     setFormError('');
     try {
       if (!form.start_time) throw new Error(t('chooseTime'));
-      if (timeBlocked) throw new Error(t('bookingHeld', { count: selectedPlaces?.remaining || 0, people: peopleWord }));
+      if (isPastBooking(form.date, form.start_time)) throw new Error(t('bookingPast'));
+      if (timeBlocked) {
+        throw new Error(checkinWarning
+          ? t('bookingHeldCheckin', {
+            inside: selectedPlaces.inside,
+            count: selectedPlaces.remaining || 0,
+            people: peopleWord,
+          })
+          : t('bookingHeld', { count: selectedPlaces?.remaining || 0, people: peopleWord }));
+      }
       if (!form.resource_id) throw new Error(t('resource'));
+      if (addCustomer) {
+        if (!String(form.customer_name || '').trim()) {
+          throw new Error(eventVenue ? t('parentCustomerRequired') : t('customerNameRequired'));
+        }
+        const phoneError = phoneValidationMessage(form.customer_phone, settings?.countryCode);
+        if (phoneError) throw new Error(phoneError);
+      }
       const created = await bookingService.create({
         event_booking: true,
         resource_id: form.resource_id,
@@ -257,6 +302,7 @@ function Bookings() {
         customer_id: form.customer_id || null,
         customer_name: form.customer_name,
         customer_phone: form.customer_phone,
+        add_customer: addCustomer,
         child_name: eventVenue ? form.child_name : '',
         child_count: eventVenue ? Number(form.child_count) : undefined,
         adult_count: eventVenue ? Number(form.adult_count) : undefined,
@@ -385,18 +431,19 @@ function Bookings() {
                   {formError && <div className="alert alert-danger py-2">{formError}</div>}
                   <div className="row g-3">
                     <div className="col-md-6">
-                      <label className="form-label" htmlFor="booking-parent">{eventVenue ? t('parentCustomer') : t('customer')}</label>
+                      <label className="form-label" htmlFor="booking-parent">{eventVenue ? t('parentCustomer') : t('customer')}{addCustomer ? ' *' : ''}</label>
                       <input
                         id="booking-parent"
-                        className="form-control"
-                        value={form.customer_name}
+                        className={`form-control${nameLocked ? ' bg-light' : ''}`}
+                        value={nameLocked ? matchedName : form.customer_name}
                         onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
                         required
+                        readOnly={nameLocked}
                         autoFocus
                       />
                     </div>
                     <div className="col-md-6">
-                      <label className="form-label" htmlFor="booking-phone">{t('phone')}</label>
+                      <label className="form-label" htmlFor="booking-phone">{t('phone')}{addCustomer ? ' *' : ''}</label>
                       <input
                         id="booking-phone"
                         className="form-control"
@@ -407,6 +454,7 @@ function Bookings() {
                         onBlur={(e) => lookup(e.target.value)}
                         required
                       />
+                      <CustomerPhoneMatch status={phoneMatch.status} customer={phoneMatch.customer} showNew={addCustomer} />
                     </div>
                     {eventVenue && (
                       <div className="col-md-6">
@@ -457,6 +505,7 @@ function Bookings() {
                         id="booking-date"
                         type="date"
                         className="form-control"
+                        min={localDate()}
                         value={form.date}
                         onChange={(e) => setForm({ ...form, date: e.target.value, start_time: '' })}
                         required
@@ -476,9 +525,23 @@ function Bookings() {
                           <option key={slot} value={slot}>{slot}</option>
                         ))}
                       </select>
+                      {pastBlocked && (
+                        <div className="alert alert-danger py-2 mt-2 mb-0">{t('bookingPast')}</div>
+                      )}
+                      {!pastBlocked && !startTimes.length && (
+                        <div className="alert alert-warning py-2 mt-2 mb-0">
+                          {form.date === localDate() ? t('noTimesLeftToday') : t('noTimesLeft')}
+                        </div>
+                      )}
                       {timeBlocked && (
                         <div className="alert alert-danger py-2 mt-2 mb-0">
-                          {t('bookingHeld', { count: selectedPlaces.remaining, people: peopleWord })}
+                          {checkinWarning
+                            ? t('bookingHeldCheckin', {
+                              inside: selectedPlaces.inside,
+                              count: selectedPlaces.remaining,
+                              people: peopleWord,
+                            })
+                            : t('bookingHeld', { count: selectedPlaces.remaining, people: peopleWord })}
                         </div>
                       )}
                       {selectedPlaces && form.start_time && !timeBlocked && (
@@ -488,6 +551,13 @@ function Bookings() {
                             capacity: selectedPlaces.capacity || selectedResource?.capacity,
                             people: peopleWord,
                           })}
+                          {selectedPlaces.inside > 0
+                            ? ` · ${t('childrenInside', {
+                              count: selectedPlaces.inside,
+                              capacity: selectedPlaces.capacity || selectedResource?.capacity,
+                              people: peopleWord,
+                            })}`
+                            : ''}
                         </div>
                       )}
                       {eventVenue && <div className="form-text">{t('leaveHourBetween')}</div>}
@@ -624,7 +694,7 @@ function Bookings() {
                         </label>
                         <input
                           id={`booking-answer-${question.id}`}
-                          type={question.type === 'number' ? 'number' : 'text'}
+                          type={question.type === 'number' ? 'number' : question.type === 'date' ? 'date' : 'text'}
                           min={question.type === 'number' ? '0' : undefined}
                           className="form-control"
                           value={form.answers[question.id] || ''}
@@ -650,8 +720,27 @@ function Bookings() {
                   </div>
                 </div>
                 <div className="modal-footer">
+                  <button
+                    type="button"
+                    className={`btn me-auto ${
+                      alreadyCustomer || phoneMatch.status === 'loading'
+                        ? 'btn-outline-secondary'
+                        : addCustomer
+                          ? 'btn-primary'
+                          : 'btn-outline-primary'
+                    }`}
+                    aria-pressed={addCustomer}
+                    disabled={alreadyCustomer || phoneMatch.status === 'loading'}
+                    title={alreadyCustomer ? t('addCustomerAlready') : t('addCustomerHelp')}
+                    onClick={() => {
+                      setAddCustomer((on) => !on);
+                      setFormError('');
+                    }}
+                  >
+                    {t('addCustomer')}
+                  </button>
                   <button type="button" className="btn btn-outline-secondary" onClick={() => setShowModal(false)}>{t('Cancel')}</button>
-                  <button type="submit" className="btn btn-primary" disabled={timeBlocked}>{t('saveBooking')}</button>
+                  <button type="submit" className="btn btn-primary" disabled={timeBlocked || pastBlocked}>{t('saveBooking')}</button>
                 </div>
               </form>
             </div>

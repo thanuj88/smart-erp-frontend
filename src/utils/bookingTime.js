@@ -34,3 +34,31 @@ export function weekdayKey(dateStr) {
 export function newIdempotencyKey() {
   return `bk${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`.replace(/[^A-Za-z0-9_-]/g, '');
 }
+
+export function bookingStartMs(date, startTime) {
+  if (!date || !startTime) return NaN;
+  return new Date(`${date}T${startTime}:00`).getTime();
+}
+
+export const CHECKIN_EARLY_MINUTES = 30;
+
+export function checkInOpensAt(startsAt) {
+  const start = Date.parse(startsAt);
+  return Number.isFinite(start) ? start - CHECKIN_EARLY_MINUTES * 60 * 1000 : NaN;
+}
+
+/** Booked guests can check in from 30 minutes before the booking time. */
+export function canCheckInBooked(booking, now = Date.now()) {
+  const opens = checkInOpensAt(booking?.starts_at);
+  return Number.isFinite(opens) && Number(now) >= opens;
+}
+
+/** Pre-bookings can only start now or later. Walk-in check-in stays on the Check in board. */
+export function isPastBooking(date, startTime, now = new Date()) {
+  if (!date) return false;
+  const today = localDate(now);
+  if (date < today) return true;
+  if (!startTime) return false;
+  const start = bookingStartMs(date, startTime);
+  return Number.isFinite(start) && start < now.getTime();
+}

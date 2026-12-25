@@ -97,6 +97,19 @@ export function sliceOnDay(booking, dayIso) {
   return { start: startMin, end: endMin };
 }
 
+const WALK_IN_CREATE_MS = 2 * 60 * 1000;
+
+/** Walk-in check-ins start on the Check in board. Pre-bookings stay on the calendar. */
+export function isWalkInCheckin(booking) {
+  if (!booking) return false;
+  if (booking.walk_in === true || booking.walkIn === true) return true;
+  if (!booking.checked_in_at) return false;
+  const created = Date.parse(booking.created_at || booking.createdAt);
+  const checked = Date.parse(booking.checked_in_at);
+  if (!Number.isFinite(created) || !Number.isFinite(checked)) return false;
+  return Math.abs(checked - created) <= WALK_IN_CREATE_MS;
+}
+
 export function resourceColor(resources, resourceId) {
   const index = resources.findIndex((resource) => String(resource.id) === String(resourceId));
   return RESOURCE_COLORS[(index < 0 ? 0 : index) % RESOURCE_COLORS.length];

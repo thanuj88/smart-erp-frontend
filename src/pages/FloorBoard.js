@@ -9,8 +9,8 @@ import SessionCheckoutModal from '../components/SessionCheckoutModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { useBusinessName, useTenantSettings } from '../contexts/TenantSettingsContext';
-import { bookingService, itemService, packageService, promotionService, resourceService } from '../services';
-import { localDate, timeLabel, toOffsetIso } from '../utils/bookingTime';
+import { bookingService, customerService, itemService, packageService, promotionService, resourceService } from '../services';
+import { canCheckInBooked, checkInOpensAt, localDate, timeLabel, toOffsetIso } from '../utils/bookingTime';
 import { wallParts } from '../utils/bookingCalendar';
 import { occupancy, walkInWindow } from '../utils/floorCapacity';
 import { cancelChargeRequired, cancelGraceMinutes } from '../utils/cancelGrace';
@@ -19,6 +19,9 @@ import { checkoutLines } from '../utils/sessionBill';
 import { applyPackagePrice } from '../utils/promotions';
 import { packageSoldOnResource } from '../utils/packageResources';
 import { priceSession } from '../utils/sessionPricing';
+import { phoneValidationMessage } from '../utils/phone';
+import { useCustomerPhoneMatch } from '../hooks/useCustomerPhoneMatch';
+import CustomerPhoneMatch from '../components/CustomerPhoneMatch';
 
 const OPEN = new Set(['pending', 'reserved', 'checked_in']);
 
@@ -32,6 +35,12 @@ function clockLeft(endsAt, now) {
     overdue: ms <= 0,
     label: `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`,
   };
+}
+
+const ZONE_TONES = 8;
+
+function zoneTone(index) {
+  return `zone-tone-${index % ZONE_TONES}`;
 }
 
 function sessionCode(booking) {
@@ -55,6 +64,7 @@ function FloorBoard() {
   const storeName = useBusinessName();
   const sellStock = hasModule('inventory');
   const peopleWord = term('people').toLowerCase();
+  const resourceWord = term('resource').toLowerCase();
   const [resources, setResources] = useState([]);
   const [packages, setPackages] = useState([]);
   const [rows, setRows] = useState([]);
@@ -87,11 +97,20 @@ function FloorBoard() {
       const [resourceRows, packageRows, bookings] = await Promise.all([
         resourceService.list(),
         packageService.list(),
-        bookingService.list(localDate()),
+        bookingService.list({
+          from: localDate(),
+          to: localDate(new Date(Date.now() + 24 * 60 * 60 * 1000)),
+        }),
       ]);
       setResources(resourceRows);
       setPackages(packageRows.filter((pkg) => pkg.is_active !== false));
-      const openRows = bookings.filter((booking) => OPEN.has(booking.status));
+      const today = localDate();
+      const openRows = bookings.filter((booking) => {
+        if (!OPEN.has(booking.status)) return false;
+        if (booking.status === 'checked_in') return true;
+        const startDay = wallParts(booking.starts_at)?.date;
+        return startDay === today || canCheckInBooked(booking);
+      });
       setRows(openRows);
       setCarts((prev) => {
         const next = { ...prev };
@@ -134,7 +153,7 @@ function FloorBoard() {
       await load();
       return result;
     } catch (err) {
-      setError(err.response?.data?.error || t('bookingSaveFailed'));
+      setError(err.response?.data?.error || err.message || t('bookingSaveFailed'));
       return null;
     } finally {
       setBusyId('');
@@ -203,6 +222,8 @@ function FloorBoard() {
     }
   };
 
+  const multiArea = resources.length > 1;
+
   const lanes = useMemo(() => resources.map((resource) => {
     const here = rows.filter((booking) => String(booking.resource_id) === String(resource.id));
     const playing = here.filter((booking) => booking.status === 'checked_in');
@@ -220,12 +241,18 @@ function FloorBoard() {
       <PageHeader
         title={t('checkInBoard')}
         subtitle={t('checkInSubtitle')}
+        actions={multiArea ? (
+          <button type="button" className="btn btn-success" onClick={() => setCheckInFor({ pick: true })}>
+            <i className="bi bi-person-plus me-1" aria-hidden="true" />
+            {t('checkIn')}
+          </button>
+        ) : null}
       />
       <AdminAlerts success={success} error={error} onClearSuccess={() => setSuccess('')} onClearError={() => setError('')} />
 
       {lanes.length === 0 && <p className="text-muted">{t('noCheckInResources')}</p>}
-      {lanes.map(({ resource, playing, arriving, inside, bookedAhead, heldNow }) => (
-        <section key={resource.id} className="floor-lane" aria-label={resource.name}>
+      {lanes.map(({ resource, playing, arriving, inside, bookedAhead, heldNow }, index) => (
+        <section key={resource.id} className={`floor-lane ${zoneTone(index)}`} aria-label={resource.name}>
           <header className="floor-lane-head">
             <div>
               <h2>{resource.name}</h2>
@@ -244,12 +271,14 @@ function FloorBoard() {
                 </p>
               )}
             </div>
-            <div className="d-flex gap-2">
-              <button type="button" className="btn btn-success" onClick={() => setCheckInFor(resource)}>
-                <i className="bi bi-person-plus me-1" aria-hidden="true" />
-                {t('checkIn')}
-              </button>
-            </div>
+            {!multiArea && (
+              <div className="d-flex gap-2">
+                <button type="button" className="btn btn-success" onClick={() => setCheckInFor(resource)}>
+                  <i className="bi bi-person-plus me-1" aria-hidden="true" />
+                  {t('checkIn')}
+                </button>
+              </div>
+            )}
           </header>
           <div className="floor-cards">
             {playing.map((booking) => {
@@ -298,6 +327,11 @@ function FloorBoard() {
             })}
             {arriving.map((booking) => {
               const start = bookedStart(booking);
+              const ready = canCheckInBooked(booking, now);
+              const opens = checkInOpensAt(booking.starts_at);
+              const opensLabel = Number.isFinite(opens)
+                ? timeLabel(new Date(opens).getHours() * 60 + new Date(opens).getMinutes())
+                : '';
               return (
               <article key={booking.id} className="session-card is-arriving">
                 <div className="session-card-top">
@@ -315,12 +349,23 @@ function FloorBoard() {
                 </div>
                 <strong className="session-guest">{booking.customer_name || t('walkIn')}</strong>
                 <p className="session-meta">{booking.package_name} · {booking.people} {peopleWord}</p>
-                <button type="button" className="btn btn-success" disabled={busyId === booking.id} onClick={() => act(booking.id, async () => {
-                  const checked = await bookingService.checkIn(booking.id, toOffsetIso(new Date()));
-                  printCheckin(checked);
-                  setSuccess(t('walkInStarted', { code: checked.checkin_code || '' }));
-                  return checked;
-                })}>
+                {!ready && opensLabel && (
+                  <p className="session-meta">{t('checkInOpensAt', { time: opensLabel })}</p>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  disabled={busyId === booking.id || !ready}
+                  onClick={() => act(booking.id, async () => {
+                    if (!canCheckInBooked(booking)) {
+                      throw new Error(t('checkInTooEarly'));
+                    }
+                    const checked = await bookingService.checkIn(booking.id, toOffsetIso(new Date()));
+                    printCheckin(checked);
+                    setSuccess(t('walkInStarted', { code: checked.checkin_code || '' }));
+                    return checked;
+                  })}
+                >
                   {t('checkIn')}
                 </button>
               </article>
@@ -332,13 +377,16 @@ function FloorBoard() {
 
       {checkInFor && (
         <CheckInModal
-          resource={checkInFor}
+          resources={resources}
+          initialResource={checkInFor.pick ? null : checkInFor}
           bookings={rows}
           now={now}
-          packages={packages.filter((pkg) => packageSoldOnResource(pkg, checkInFor.id, resources))}
+          packages={packages}
           promotions={promotions}
           formatMoney={formatMoney}
+          countryCode={settings?.countryCode}
           peopleWord={peopleWord}
+          resourceWord={resourceWord}
           onClose={() => setCheckInFor(null)}
           onSaved={async (booking) => {
             setCheckInFor(null);
@@ -464,15 +512,31 @@ function FloorBoard() {
   );
 }
 
-function CheckInModal({ resource, bookings, now, packages, promotions, formatMoney, peopleWord, onClose, onSaved, onError }) {
+function CheckInModal({ resources, initialResource, bookings, now, packages, promotions, formatMoney, countryCode, peopleWord, resourceWord, onClose, onSaved, onError }) {
   const { t } = useTranslation();
-  const [packageId, setPackageId] = useState(packages[0] ? String(packages[0].id) : '');
+  const pickArea = resources.length > 1;
+  const [resourceId, setResourceId] = useState(
+    initialResource ? String(initialResource.id) : (resources.length === 1 ? String(resources[0].id) : '')
+  );
+  const resource = resources.find((item) => String(item.id) === resourceId) || null;
+  const offered = resource
+    ? packages.filter((pkg) => packageSoldOnResource(pkg, resource.id, resources))
+    : [];
+  const [packageId, setPackageId] = useState(offered[0] ? String(offered[0].id) : '');
   const [people, setPeople] = useState('1');
   const [guestName, setGuestName] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [addCustomer, setAddCustomer] = useState(false);
   const [answers, setAnswers] = useState({});
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
-  const selected = packages.find((pkg) => String(pkg.id) === packageId);
+  const phoneMatch = useCustomerPhoneMatch(guestPhone, true);
+  const alreadyCustomer = phoneMatch.status === 'matched';
+  const matchedName = alreadyCustomer
+    ? String(phoneMatch.customer?.name || '').trim()
+    : '';
+  const nameLocked = Boolean(matchedName);
+  const selected = offered.find((pkg) => String(pkg.id) === packageId);
   const selectedPrice = selected ? applyPackagePrice(selected.base_price, selected.id, promotions) : null;
   const priceFactor = selectedPrice?.listPrice > 0 ? selectedPrice.price / selectedPrice.listPrice : 1;
   const quote = selected
@@ -485,15 +549,50 @@ function CheckInModal({ resource, bookings, now, packages, promotions, formatMon
     : null;
   const questions = selected?.questions || [];
   const session = walkInWindow(now, selected?.base_minutes || 60);
-  const places = occupancy(bookings, resource, session.from, session.to, now);
+  const places = resource ? occupancy(bookings, resource, session.from, session.to, now) : { remaining: 0, capacity: 0 };
   const requested = selected?.book_whole ? (places.capacity || Number(people) || 1) : Number(people);
-  const blocked = places.remaining < 1 || requested > places.remaining;
+  const blocked = Boolean(resource) && (places.remaining < 1 || requested > places.remaining);
+
+  useEffect(() => {
+    if (phoneMatch.customer?.name) {
+      setGuestName(phoneMatch.customer.name);
+    }
+  }, [phoneMatch.customer]);
+
+  useEffect(() => {
+    if (alreadyCustomer) setAddCustomer(false);
+  }, [alreadyCustomer]);
+
+  const chooseResource = (next) => {
+    const nextId = String(next.id);
+    if (nextId === resourceId) return;
+    const nextPackages = packages.filter((pkg) => packageSoldOnResource(pkg, next.id, resources));
+    setResourceId(nextId);
+    setPackageId(nextPackages[0] ? String(nextPackages[0].id) : '');
+    setAnswers({});
+    setFormError('');
+  };
 
   const save = async (event) => {
     event.preventDefault();
+    if (!resource) {
+      setFormError(t('chooseCheckInArea', { resource: resourceWord }));
+      return;
+    }
     if (blocked) {
       setFormError(t('walkInHeld', { count: places.remaining, people: peopleWord }));
       return;
+    }
+    if (addCustomer) {
+      if (!guestName.trim()) {
+        setFormError(t('guestNameRequired'));
+        return;
+      }
+      const phoneError = phoneValidationMessage(guestPhone, countryCode);
+      if (phoneError) {
+        setFormError(phoneError);
+        return;
+      }
     }
     setSaving(true);
     setFormError('');
@@ -503,6 +602,8 @@ function CheckInModal({ resource, bookings, now, packages, promotions, formatMon
         package_id: packageId,
         people: Number(people),
         customer_name: guestName.trim() || null,
+        customer_phone: guestPhone.trim() || null,
+        add_customer: addCustomer,
         answers,
         starts_at: toOffsetIso(new Date()),
         walk_in: true,
@@ -518,17 +619,57 @@ function CheckInModal({ resource, bookings, now, packages, promotions, formatMon
   };
 
   return (
-    <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-      <div className="modal-dialog">
+    <div className="modal show d-block checkin-modal-backdrop" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+      <div className={`modal-dialog checkin-modal-dialog${questions.length ? ' has-questions' : ''}`}>
         <form className="modal-content" onSubmit={save}>
           <div className="modal-header">
-            <h5 className="modal-title">{t('checkIn')} · {resource.name}</h5>
+            <h5 className="modal-title">{resource ? `${t('checkIn')} · ${resource.name}` : t('checkIn')}</h5>
             <button type="button" className="btn-close" onClick={onClose} aria-label="Close" />
           </div>
-          <div className="modal-body">
+          <div className="modal-body checkin-modal-body">
             {formError && <div className="alert alert-danger py-2">{formError}</div>}
-            {!packages.length && <p className="text-muted">{t('noPackages')}</p>}
-            {packages.length > 0 && (
+            {pickArea && (
+              <div className="checkin-zone-pick">
+                <p className="form-label mb-2">{t('chooseCheckInArea', { resource: resourceWord })}</p>
+                <div
+                  className="checkin-zone-grid"
+                  role="listbox"
+                  aria-label={t('chooseCheckInArea', { resource: resourceWord })}
+                  style={{ '--zone-count': resources.length }}
+                >
+                  {resources.map((item, index) => {
+                    const here = bookings.filter((booking) => String(booking.resource_id) === String(item.id) && booking.status === 'checked_in');
+                    const inside = here.reduce((sum, booking) => sum + (Number(booking.people) || 0), 0);
+                    const selectedArea = String(item.id) === resourceId;
+                    return (
+                      <button
+                        type="button"
+                        key={item.id}
+                        role="option"
+                        aria-selected={selectedArea}
+                        className={`checkin-zone-card ${zoneTone(index)}${selectedArea ? ' is-selected' : ''}`}
+                        onClick={() => chooseResource(item)}
+                      >
+                        <strong>{item.name}</strong>
+                        <span>{inside}/{item.capacity || inside}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {resource && !offered.length && <p className="text-muted mb-0 mt-2">{t('noPackages')}</p>}
+                {resource && offered.length > 0 && (
+                  <p className={`small mb-0 mt-2 ${blocked ? 'text-danger' : 'text-muted'}`}>
+                    {t('walkInPlacesLeft', {
+                      count: places.remaining,
+                      capacity: places.capacity || resource.capacity,
+                      people: peopleWord,
+                    })}
+                  </p>
+                )}
+              </div>
+            )}
+            {!pickArea && resource && !offered.length && <p className="text-muted">{t('noPackages')}</p>}
+            {!pickArea && resource && offered.length > 0 && (
               <p className={`small ${blocked ? 'text-danger' : 'text-muted'}`}>
                 {t('walkInPlacesLeft', {
                   count: places.remaining,
@@ -537,40 +678,96 @@ function CheckInModal({ resource, bookings, now, packages, promotions, formatMon
                 })}
               </p>
             )}
-            <label className="form-label" htmlFor="floor-package">{t('package')}</label>
-            <select id="floor-package" className="form-select mb-3" value={packageId} onChange={(e) => { setPackageId(e.target.value); setAnswers({}); }} required>
-              {packages.map((pkg) => {
-                const priced = applyPackagePrice(pkg.base_price, pkg.id, promotions);
-                const priceLabel = priced.promotion
-                  ? `${formatMoney(priced.price)} (${Number(priced.promotion.percent)}% off)`
-                  : formatMoney(pkg.base_price);
-                return <option key={pkg.id} value={pkg.id}>{pkg.name} · {priceLabel}</option>;
-              })}
-            </select>
-            {selected?.book_whole && <p className="small text-muted">{t('bookWholeHelp')}</p>}
-            <label className="form-label" htmlFor="floor-people">{t('people')}</label>
-            <input id="floor-people" type="number" min="1" max={Math.max(1, places.remaining)} className="form-control mb-3" value={people} onChange={(e) => setPeople(e.target.value)} required />
-            {quote && <p className="small text-muted">{t('charge')} {formatMoney(quote.charge)}</p>}
-            <label className="form-label" htmlFor="floor-guest">{t('guestName')}</label>
-            <input id="floor-guest" className="form-control mb-3" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
-            {questions.map((question) => (
-              <div key={question.id}>
-                <label className="form-label" htmlFor={`floor-q-${question.id}`}>{question.label}{question.required ? ' *' : ''}</label>
+            <div className={`checkin-modal-fields${questions.length ? ' has-questions' : ''}`}>
+              <div className="checkin-modal-main">
+                <label className="form-label" htmlFor="floor-package">{t('package')}</label>
+                <select id="floor-package" className="form-select mb-2" value={packageId} onChange={(e) => { setPackageId(e.target.value); setAnswers({}); }} required disabled={!resource}>
+                  {offered.map((pkg) => {
+                    const priced = applyPackagePrice(pkg.base_price, pkg.id, promotions);
+                    const priceLabel = priced.promotion
+                      ? `${formatMoney(priced.price)} (${Number(priced.promotion.percent)}% off)`
+                      : formatMoney(pkg.base_price);
+                    return <option key={pkg.id} value={pkg.id}>{pkg.name} · {priceLabel}</option>;
+                  })}
+                </select>
+                {selected?.book_whole && <p className="small text-muted">{t('bookWholeHelp')}</p>}
+                <label className="form-label" htmlFor="floor-people">{t('people')}</label>
+                <input id="floor-people" type="number" min="1" max={resource ? Math.max(1, places.remaining) : undefined} className="form-control mb-2" value={people} onChange={(e) => setPeople(e.target.value)} required />
+                {quote && <p className="small text-muted mb-2">{t('charge')} {formatMoney(quote.charge)}</p>}
+                <label className="form-label" htmlFor="floor-guest">{t('guestName')}{addCustomer ? ' *' : ''}</label>
                 <input
-                  id={`floor-q-${question.id}`}
-                  type={question.type === 'number' ? 'number' : 'text'}
-                  min={question.type === 'number' ? '0' : undefined}
-                  className="form-control mb-3"
-                  value={answers[question.id] || ''}
-                  required={question.required}
-                  onChange={(e) => setAnswers((prev) => ({ ...prev, [question.id]: e.target.value }))}
+                  id="floor-guest"
+                  className={`form-control mb-2${nameLocked ? ' bg-light' : ''}`}
+                  value={nameLocked ? matchedName : guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  required={addCustomer}
+                  readOnly={nameLocked}
                 />
+                <label className="form-label" htmlFor="floor-phone">{t('phone')}{addCustomer ? ' *' : ''}</label>
+                <input
+                  id="floor-phone"
+                  className="form-control"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder={t('phoneLocalPlaceholder')}
+                  value={guestPhone}
+                  required={addCustomer}
+                  onChange={(e) => setGuestPhone(e.target.value)}
+                  onBlur={async (e) => {
+                    const phone = e.target.value.trim();
+                    if (!phone) return;
+                    try {
+                      const customer = await customerService.lookupByPhone(phone);
+                      if (customer?.name) setGuestName((prev) => prev.trim() || customer.name);
+                    } catch {
+                      /* Walk-in check-in can continue without a saved customer. */
+                    }
+                  }}
+                />
+                <CustomerPhoneMatch status={phoneMatch.status} customer={phoneMatch.customer} showNew={addCustomer} />
               </div>
-            ))}
+              {questions.length > 0 && (
+                <div className="checkin-modal-questions">
+                  {questions.map((question) => (
+                    <div key={question.id}>
+                      <label className="form-label" htmlFor={`floor-q-${question.id}`}>{question.label}{question.required ? ' *' : ''}</label>
+                      <input
+                        id={`floor-q-${question.id}`}
+                        type={question.type === 'number' ? 'number' : question.type === 'date' ? 'date' : 'text'}
+                        min={question.type === 'number' ? '0' : undefined}
+                        className="form-control mb-2"
+                        value={answers[question.id] || ''}
+                        required={question.required}
+                        onChange={(e) => setAnswers((prev) => ({ ...prev, [question.id]: e.target.value }))}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="modal-footer">
+            <button
+              type="button"
+              className={`btn me-auto ${
+                alreadyCustomer || phoneMatch.status === 'loading'
+                  ? 'btn-outline-secondary'
+                  : addCustomer
+                    ? 'btn-primary'
+                    : 'btn-outline-primary'
+              }`}
+              aria-pressed={addCustomer}
+              disabled={alreadyCustomer || phoneMatch.status === 'loading'}
+              title={alreadyCustomer ? t('addCustomerAlready') : t('addCustomerHelp')}
+              onClick={() => {
+                setAddCustomer((on) => !on);
+                setFormError('');
+              }}
+            >
+              {t('addCustomer')}
+            </button>
             <button type="button" className="btn btn-outline-secondary" onClick={onClose}>{t('Cancel')}</button>
-            <button type="submit" className="btn btn-success" disabled={saving || !packageId || blocked}>{t('checkIn')}</button>
+            <button type="submit" className="btn btn-success" disabled={saving || !resource || !packageId || blocked}>{t('checkIn')}</button>
           </div>
         </form>
       </div>

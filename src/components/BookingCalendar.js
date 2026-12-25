@@ -14,13 +14,14 @@ import {
   sliceOnDay,
   visibleBounds,
   withSharedFill,
+  isWalkInCheckin,
 } from '../utils/bookingCalendar';
 
 const HIDDEN = new Set(['cancelled', 'no_show']);
 
 function dayEvents(bookings, dayIso) {
   return bookings
-    .filter((booking) => !HIDDEN.has(booking.status))
+    .filter((booking) => !HIDDEN.has(booking.status) && !isWalkInCheckin(booking))
     .map((booking) => {
       const slice = sliceOnDay(booking, dayIso);
       if (!slice) return null;
@@ -52,7 +53,7 @@ function BookingCalendar({
   const today = localDate(now);
   const title = periodTitle(anchor, bounds.days, view, i18n.language);
   const grid = useMemo(
-    () => (view === 'week' ? gridWindow(resources, bounds.days, bookings) : null),
+    () => (view === 'week' ? gridWindow(resources, bounds.days, bookings.filter((booking) => !isWalkInCheckin(booking))) : null),
     [view, resources, bounds.days, bookings]
   );
 

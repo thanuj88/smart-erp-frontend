@@ -1,3 +1,5 @@
+import { localDate } from './bookingTime';
+
 const WAITING = new Set(['pending', 'reserved']);
 const LIVE = new Set(['pending', 'reserved', 'checked_in']);
 
@@ -8,22 +10,34 @@ export function heldPeople(booking, resource) {
   return Number(booking?.slot_people ?? booking?.people) || 0;
 }
 
-function span(booking) {
+function span(booking, now) {
   const start = Date.parse(
     booking.status === 'checked_in'
       ? (booking.checked_in_at || booking.starts_at)
       : booking.starts_at
   );
-  const end = Date.parse(booking.planned_ends_at);
+  let end = Date.parse(booking.planned_ends_at);
+  // Guests still checked in keep their places, even after the planned end.
+  if (booking.status === 'checked_in' && Number.isFinite(now)) {
+    end = Math.max(end, now);
+  }
   return Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null;
 }
 
 /** Reserved guests still hold places while they overlap the window, or after they are due and have not checked in. */
 export function holdsWindow(booking, from, to, now = from, holdLate = true) {
   if (!LIVE.has(booking?.status)) return false;
-  const window = span(booking);
+  const window = span(booking, now);
   if (!window) return false;
   if (window.start < to && window.end > from) return true;
+  // People still inside count against later bookings on the same day.
+  if (
+    booking.status === 'checked_in'
+    && from >= now
+    && localDate(new Date(from)) === localDate(new Date(now))
+  ) {
+    return true;
+  }
   return holdLate && WAITING.has(booking.status) && window.start <= now && from <= now && to > now;
 }
 

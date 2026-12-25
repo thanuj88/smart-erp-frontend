@@ -180,6 +180,113 @@ body {
   overscroll-behavior: contain;
 }
 
+/* Package modal: same as Add when there are no questions.
+   Questions make the form taller, so the body scrolls and the footer stays on screen. */
+.package-modal-backdrop.has-questions {
+  overflow: hidden;
+}
+
+.modal.show .package-modal-dialog.has-questions {
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 24px);
+  margin-bottom: 12px;
+}
+
+.package-modal-dialog.has-questions .modal-content {
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 24px);
+  overflow: hidden;
+}
+
+.package-modal-dialog.has-questions .modal-content > form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 24px);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.package-modal-dialog.has-questions .modal-header,
+.package-modal-dialog.has-questions .modal-footer {
+  flex-shrink: 0;
+}
+
+.package-modal-dialog.has-questions .modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.package-number-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.15fr) minmax(0, 1.05fr) minmax(0, 1.35fr) minmax(0, 0.9fr);
+  gap: 1rem;
+  align-items: end;
+}
+
+.package-number-row .form-label {
+  white-space: nowrap;
+}
+
+@media (max-width: 767.98px) {
+  .package-number-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Add / edit zone modal — compact, sits closer to the top bar, no overlay scroll */
+.zone-modal-backdrop {
+  overflow: hidden;
+}
+
+.modal.show .zone-modal-dialog {
+  margin-top: calc(var(--dreams-topbar-height) + 4px);
+  margin-bottom: 8px;
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 12px);
+}
+
+.zone-modal-dialog .modal-content {
+  overflow: visible;
+}
+
+.zone-modal-dialog .modal-header,
+.zone-modal-dialog .modal-footer {
+  padding: 0.6rem 1rem;
+}
+
+.zone-modal-dialog .modal-body {
+  overflow: visible;
+  padding: 0.7rem 1rem 0.45rem;
+}
+
+.zone-modal-dialog .form-label {
+  margin-bottom: 0.2rem;
+  font-size: 0.85rem;
+}
+
+.zone-modal-dialog .form-text {
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+}
+
+.zone-modal-dialog .form-control,
+.zone-modal-dialog .form-select {
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+}
+
+.zone-modal-dialog .form-check-label.border {
+  padding-top: 0.15rem !important;
+  padding-bottom: 0.15rem !important;
+}
+
+@media (max-width: 575px) {
+  .zone-modal-dialog .modal-body {
+    max-height: calc(100dvh - var(--dreams-topbar-height) - 8.5rem);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 /* Add User modal — compact layout, no scroll on laptop */
 .users-add-modal-backdrop {
   background-color: rgba(0, 0, 0, 0.5);
@@ -1774,6 +1881,70 @@ body {
 .promotion-picker {
   max-height: 220px;
   overflow-y: auto;
+}
+
+/* Add / edit promotion: keep the dialog on screen. The package list scrolls on its own. */
+.promotion-modal-backdrop {
+  overflow: hidden;
+}
+
+.modal.show .promotion-modal-dialog {
+  margin-top: calc(var(--dreams-topbar-height) + 4px);
+  margin-bottom: 8px;
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 12px);
+}
+
+.promotion-modal-dialog .modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 12px);
+  overflow: hidden;
+}
+
+.promotion-modal-dialog .modal-content > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.promotion-modal-dialog .modal-header,
+.promotion-modal-dialog .modal-footer {
+  flex-shrink: 0;
+  padding: 0.7rem 1rem;
+}
+
+.promotion-modal-dialog .modal-body {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0.8rem 1rem 0.6rem;
+}
+
+.promotion-package-picker {
+  max-height: min(220px, calc(100dvh - var(--dreams-topbar-height) - 26rem));
+  overflow-y: auto;
+}
+
+.promotion-package-picker.is-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 0.75rem;
+}
+
+.promotion-package-picker .form-check {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.promotion-package-picker .form-check-label {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+  .promotion-package-picker.is-two-col {
+    grid-template-columns: 1fr;
+  }
 }
 
 .admin-table thead th {
@@ -4283,7 +4454,12 @@ body {
 }
 
 .floor-lane {
-  margin-bottom: 1.5rem;
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem 1rem;
+  border-radius: 0.8rem;
+  background: var(--zone-bg, var(--dreams-surface));
+  border: 1px solid var(--zone-border, var(--dreams-border));
+  color: var(--zone-ink, var(--dreams-text));
 }
 
 .floor-lane-head {
@@ -4306,14 +4482,180 @@ body {
   font-size: 0.85rem;
 }
 
-.floor-cards {
+.checkin-modal-backdrop {
+  overflow: hidden;
+}
+
+.modal.show .checkin-modal-dialog {
+  max-width: min(32rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 20px);
+  margin-bottom: 8px;
+}
+
+.modal.show .checkin-modal-dialog.has-questions {
+  max-width: min(52rem, calc(100% - 1.5rem));
+}
+
+.modal.show .checkin-modal-dialog .modal-content {
+  overflow: visible;
+}
+
+.modal.show .checkin-modal-dialog .modal-header,
+.modal.show .checkin-modal-dialog .modal-footer {
+  padding: 0.7rem 1rem;
+}
+
+.modal.show .checkin-modal-dialog .modal-body {
+  padding: 0.75rem 1rem 0.55rem;
+}
+
+.modal.show .checkin-modal-dialog .form-label {
+  margin-bottom: 0.2rem;
+}
+
+.modal.show .checkin-modal-dialog .form-control,
+.modal.show .checkin-modal-dialog .form-select {
+  padding-top: 0.32rem;
+  padding-bottom: 0.32rem;
+}
+
+.modal.show .checkin-modal-dialog .mb-2 {
+  margin-bottom: 0.4rem !important;
+}
+
+.checkin-modal-body {
+  overflow: visible;
+}
+
+.checkin-zone-pick {
+  background: var(--dreams-blue-soft);
+  border: 1px solid #c9d6ff;
+  border-radius: 0.7rem;
+  padding: 0.6rem 0.75rem 0.55rem;
+  margin-bottom: 0.7rem;
+}
+
+[data-theme="dark"] .checkin-zone-pick {
+  border-color: #3d4f7a;
+}
+
+.checkin-modal-fields.has-questions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.checkin-zone-grid {
+  --zone-count: 2;
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.checkin-zone-card {
+  width: min(
+    12rem,
+    max(
+      3.15rem,
+      calc((100% - (0.45rem * (var(--zone-count) - 1))) / var(--zone-count))
+    )
+  );
+  height: 3.35rem;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.12rem;
+  padding: 0.28rem 0.4rem;
+  text-align: center;
+  border: 1px solid var(--zone-border, var(--dreams-border));
+  border-radius: 0.45rem;
+  background: var(--zone-bg, var(--dreams-surface));
+  color: var(--zone-ink, var(--dreams-text));
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, width 0.15s ease;
+}
+
+.checkin-zone-card strong {
+  font-size: clamp(0.62rem, 1.5vw, 0.78rem);
+  line-height: 1.15;
+}
+
+.checkin-zone-card span,
+.floor-lane.zone-tone-0 p,
+.floor-lane.zone-tone-1 p,
+.floor-lane.zone-tone-2 p,
+.floor-lane.zone-tone-3 p,
+.floor-lane.zone-tone-4 p,
+.floor-lane.zone-tone-5 p,
+.floor-lane.zone-tone-6 p,
+.floor-lane.zone-tone-7 p {
+  color: var(--zone-muted, var(--dreams-text-muted));
+}
+
+.checkin-zone-card span {
+  font-size: clamp(0.58rem, 1.3vw, 0.7rem);
+  line-height: 1.15;
+}
+
+.checkin-zone-card:hover,
+.checkin-zone-card:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--zone-border);
+}
+
+.checkin-zone-card.is-selected {
+  box-shadow: inset 0 0 0 2px var(--zone-border);
+}
+
+.zone-tone-0 { --zone-bg: #d8f3e4; --zone-border: #3d9a6a; --zone-ink: #143026; --zone-muted: #2f6b4e; }
+.zone-tone-1 { --zone-bg: #dbe7ff; --zone-border: #4b7bff; --zone-ink: #172554; --zone-muted: #3556b0; }
+.zone-tone-2 { --zone-bg: #ffe4c4; --zone-border: #e08a2b; --zone-ink: #4a2a08; --zone-muted: #8a5416; }
+.zone-tone-3 { --zone-bg: #eadcff; --zone-border: #8b5cf6; --zone-ink: #2e1065; --zone-muted: #6d3ec4; }
+.zone-tone-4 { --zone-bg: #ffd9df; --zone-border: #e06a7a; --zone-ink: #4a1520; --zone-muted: #a34555; }
+.zone-tone-5 { --zone-bg: #d4f4f4; --zone-border: #2a9d9d; --zone-ink: #0f3d3d; --zone-muted: #1f7373; }
+.zone-tone-6 { --zone-bg: #fff4c2; --zone-border: #c9a227; --zone-ink: #3f3208; --zone-muted: #8a7010; }
+.zone-tone-7 { --zone-bg: #f3e6d8; --zone-border: #b8885a; --zone-ink: #3d2916; --zone-muted: #8a6240; }
+
+[data-theme="dark"] .zone-tone-0 { --zone-bg: #163526; --zone-border: #3d9a6a; --zone-ink: #e8f8ef; --zone-muted: #9dccb4; }
+[data-theme="dark"] .zone-tone-1 { --zone-bg: #1c2744; --zone-border: #6b93ff; --zone-ink: #e8eeff; --zone-muted: #a9bff5; }
+[data-theme="dark"] .zone-tone-2 { --zone-bg: #3a2a14; --zone-border: #e08a2b; --zone-ink: #fff1e0; --zone-muted: #e2c199; }
+[data-theme="dark"] .zone-tone-3 { --zone-bg: #2a1f44; --zone-border: #a78bfa; --zone-ink: #f3e8ff; --zone-muted: #cbb6f5; }
+[data-theme="dark"] .zone-tone-4 { --zone-bg: #3a1f24; --zone-border: #f09aa8; --zone-ink: #ffe8ec; --zone-muted: #e7b0b8; }
+[data-theme="dark"] .zone-tone-5 { --zone-bg: #123838; --zone-border: #4ec4c4; --zone-ink: #e6fafa; --zone-muted: #9ad4d4; }
+[data-theme="dark"] .zone-tone-6 { --zone-bg: #3a3414; --zone-border: #e0c14a; --zone-ink: #fff8dc; --zone-muted: #e2d08a; }
+[data-theme="dark"] .zone-tone-7 { --zone-bg: #3a2e24; --zone-border: #d4b48c; --zone-ink: #f8eee4; --zone-muted: #d4bca4; }
+
+@media (max-width: 767px) {
+  .checkin-modal-fields.has-questions {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 575px) {
+  .checkin-zone-card {
+    width: min(
+      8.5rem,
+      max(
+        3rem,
+        calc((100% - (0.4rem * (var(--zone-count) - 1))) / var(--zone-count))
+      )
+    );
+    height: 3.05rem;
+  }
+}
+
+.floor-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.8rem;
 }
 
 .session-card {
-  width: 18.5rem;
+  width: auto;
   max-width: 100%;
   background: var(--dreams-surface);
   border: 1px solid var(--dreams-border);
@@ -4438,6 +4780,18 @@ body {
 .session-actions .btn {
   padding-left: 0.45rem;
   padding-right: 0.45rem;
+}
+
+@media (max-width: 991px) {
+  .floor-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 575px) {
+  .floor-cards {
+    grid-template-columns: 1fr;
+  }
 }
 
 .session-bill {

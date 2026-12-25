@@ -13,6 +13,7 @@ const Users = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [formData, setFormData] = useState({
     password: '',
     role: 'TELLER',
@@ -54,12 +55,29 @@ const Users = () => {
     });
   };
 
+  const emptyForm = () => ({
+    password: '',
+    role: 'TELLER',
+    email: '',
+    fullName: '',
+    pin: '',
+  });
+
   const openAddModal = () => {
+    setEditing(null);
+    setFormData(emptyForm());
+    setShowModal(true);
+    setError('');
+    setSuccess('');
+  };
+
+  const openEditModal = (user) => {
+    setEditing(user);
     setFormData({
       password: '',
-      role: 'TELLER',
-      email: '',
-      fullName: '',
+      role: user.role || 'TELLER',
+      email: user.email || '',
+      fullName: user.full_name || user.fullName || '',
       pin: '',
     });
     setShowModal(true);
@@ -67,18 +85,37 @@ const Users = () => {
     setSuccess('');
   };
 
+  const closeModal = () => {
+    setShowModal(false);
+    setEditing(null);
+    setFormData(emptyForm());
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
     try {
-      await userService.create(formData);
-      setSuccess('User created successfully');
-      setShowModal(false);
+      if (editing) {
+        const payload = {
+          fullName: formData.fullName,
+        };
+        if (formData.role && formData.role !== 'TENANT_ADMIN' && formData.role !== 'SUPER_ADMIN') {
+          payload.role = formData.role;
+        }
+        if (formData.pin) payload.pin = formData.pin;
+        if (formData.password) payload.password = formData.password;
+        await userService.update(editing.id, payload);
+        setSuccess(t('userUpdated'));
+      } else {
+        await userService.create(formData);
+        setSuccess('User created successfully');
+      }
+      closeModal();
       loadUsers();
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to create user');
+      setError(err.response?.data?.error || (editing ? t('failedToUpdateUser') : 'Failed to create user'));
     }
   };
 
@@ -215,6 +252,14 @@ const Users = () => {
                         <div className="btn-group">
                           <button
                             type="button"
+                            onClick={() => openEditModal(user)}
+                            className="btn btn-outline-primary btn-sm"
+                            title={t('editUser')}
+                          >
+                            <i className="bi bi-pencil"></i>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleDelete(user.id)}
                             className="btn btn-outline-danger btn-sm"
                             title={isOwnAccount ? t('cannotDeleteOwn') : t('deleteUser')}
@@ -243,17 +288,17 @@ const Users = () => {
         </div>
       </div>
 
-      {/* Add User Modal */}
+      {/* Add / edit user modal */}
       {showModal && (
         <div className="modal show d-block users-add-modal-backdrop" tabIndex={-1}>
           <div className="modal-dialog users-add-modal-dialog">
             <div className="modal-content">
               <div className="modal-header">
                 <h5 className="modal-title">
-                  <i className="bi bi-person-plus me-2"></i>
-                  {t('addNewUser')}
+                  <i className={`bi ${editing ? 'bi-pencil' : 'bi-person-plus'} me-2`}></i>
+                  {editing ? t('editUser') : t('addNewUser')}
                 </h5>
-                <button type="button" className="btn-close" onClick={() => setShowModal(false)} aria-label="Close"></button>
+                <button type="button" className="btn-close" onClick={closeModal} aria-label="Close"></button>
               </div>
               <form onSubmit={handleSubmit}>
                 <div className="modal-body">
@@ -277,7 +322,9 @@ const Users = () => {
                         onChange={handleInputChange}
                         placeholder="staff@store.com"
                         required
-                        autoFocus
+                        autoFocus={!editing}
+                        disabled={!!editing}
+                        readOnly={!!editing}
                       />
                       <div className="form-text">
                         {t('emailUniqueHelp')}
@@ -294,11 +341,13 @@ const Users = () => {
                         className="form-control form-control-sm"
                         value={formData.fullName}
                         onChange={handleInputChange}
+                        autoFocus={!!editing}
                       />
                     </div>
                     <div className="col-sm-6">
                       <label htmlFor="password" className="form-label fw-semibold">
                         {t('password')}
+                        {editing ? <span className="text-muted fw-normal"> ({t('optional')})</span> : null}
                       </label>
                       <input
                         id="password"
@@ -307,10 +356,11 @@ const Users = () => {
                         className="form-control form-control-sm"
                         value={formData.password}
                         onChange={handleInputChange}
-                        required
-                        minLength={8}
+                        required={!editing}
+                        minLength={editing && !formData.password ? undefined : 8}
+                        autoComplete="new-password"
                       />
-                      <div className="form-text">{t('minCharacters')}</div>
+                      <div className="form-text">{editing ? t('passwordKeepHelp') : t('minCharacters')}</div>
                     </div>
                     <div className="col-sm-6">
                       <label htmlFor="pin" className="form-label fw-semibold">
@@ -329,7 +379,7 @@ const Users = () => {
                         value={formData.pin}
                         onChange={handleInputChange}
                       />
-                      <div className="form-text">{t('pinHelp')}</div>
+                      <div className="form-text">{editing ? t('pinKeepHelp') : t('pinHelp')}</div>
                     </div>
                     <div className="col-sm-6">
                       <label htmlFor="role" className="form-label fw-semibold">
@@ -342,22 +392,29 @@ const Users = () => {
                         value={formData.role}
                         onChange={handleInputChange}
                         required
+                        disabled={editing && ['TENANT_ADMIN', 'SUPER_ADMIN', 'admin'].includes(editing.role)}
                       >
-                        <option value="TELLER">{t('tellerCashier')}</option>
-                        <option value="MANAGER">{t('manager')}</option>
-                        <option value="INVENTORY">{t('inventory')}</option>
-                        <option value="ACCOUNTANT">{t('accountant')}</option>
+                        {editing && ['TENANT_ADMIN', 'SUPER_ADMIN', 'admin'].includes(editing.role) ? (
+                          <option value={editing.role}>{t('admin')}</option>
+                        ) : (
+                          <>
+                            <option value="TELLER">{t('tellerCashier')}</option>
+                            <option value="MANAGER">{t('manager')}</option>
+                            <option value="INVENTORY">{t('inventory')}</option>
+                            <option value="ACCOUNTANT">{t('accountant')}</option>
+                          </>
+                        )}
                       </select>
                     </div>
                   </div>
                 </div>
                 <div className="modal-footer justify-content-end">
-                  <button type="button" className="btn btn-secondary" onClick={() => setShowModal(false)}>
+                  <button type="button" className="btn btn-secondary" onClick={closeModal}>
                     {t('cancel')}
                   </button>
                   <button type="submit" className="btn btn-primary">
                     <i className="bi bi-check-circle me-2"></i>
-                    {t('createUser')}
+                    {editing ? t('save') : t('createUser')}
                   </button>
                 </div>
               </form>
