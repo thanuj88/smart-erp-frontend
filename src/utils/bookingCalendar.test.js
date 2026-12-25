@@ -1,4 +1,4 @@
-import { withSharedFill } from './bookingCalendar';
+import { isWalkInCheckin, withSharedFill } from './bookingCalendar';
 
 const resources = [{ id: 'hall', capacity: 40 }, { id: 'room', capacity: 20 }];
 
@@ -46,5 +46,34 @@ describe('shared fill on the calendar', () => {
     expect(rows[0].fill).toEqual({ used: 12, capacity: 40 });
     expect(rows[1].fill).toBeUndefined();
     expect(rows[2].fill).toBeUndefined();
+  });
+});
+
+describe('walk-in check-ins on the calendar', () => {
+  it('treats a session created already checked in as a walk-in', () => {
+    expect(isWalkInCheckin({
+      status: 'checked_in',
+      walk_in: true,
+      checked_in_at: '2026-12-25T13:15:54+02:00',
+      created_at: '2026-12-25T11:15:54.183Z',
+    })).toBe(true);
+    expect(isWalkInCheckin({
+      status: 'checked_in',
+      checked_in_at: '2026-12-25T13:15:54+02:00',
+      created_at: '2026-12-25T11:15:54.183Z',
+    })).toBe(true);
+  });
+
+  it('keeps a pre-booking on the calendar after it is checked in', () => {
+    expect(isWalkInCheckin({
+      status: 'reserved',
+      checked_in_at: null,
+      created_at: '2026-12-24T16:47:22.310Z',
+    })).toBe(false);
+    expect(isWalkInCheckin({
+      status: 'checked_in',
+      checked_in_at: '2026-12-25T15:02:00+02:00',
+      created_at: '2026-12-24T10:00:00.000Z',
+    })).toBe(false);
   });
 });

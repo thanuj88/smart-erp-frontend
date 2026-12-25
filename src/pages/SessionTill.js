@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { bookingService, itemService } from '../services';
 import { useAuth } from '../contexts/AuthContext';
 import { useTenantSettings } from '../contexts/TenantSettingsContext';
-import { localDate, newIdempotencyKey, timeLabel, toOffsetIso } from '../utils/bookingTime';
+import { canCheckInBooked, localDate, newIdempotencyKey, timeLabel, toOffsetIso } from '../utils/bookingTime';
 import { wallParts } from '../utils/bookingCalendar';
 
 const OPEN = new Set(['reserved', 'checked_in']);
@@ -117,7 +117,7 @@ function SessionTill() {
                   )}
                   <div className="d-flex flex-wrap gap-2 mt-2">
                     {(booking.status === 'reserved' || booking.status === 'pending') && (
-                      <button type="button" className="btn btn-primary btn-sm" disabled={busyId === booking.id} onClick={() => act(booking.id, () => bookingService.checkIn(booking.id, toOffsetIso(new Date())))}>
+                      <button type="button" className="btn btn-primary btn-sm" disabled={busyId === booking.id || !canCheckInBooked(booking)} onClick={() => act(booking.id, () => bookingService.checkIn(booking.id, toOffsetIso(new Date())))}>
                         {t('checkIn')}
                       </button>
                     )}
