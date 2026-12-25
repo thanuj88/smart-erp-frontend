@@ -346,8 +346,8 @@ function Promotions() {
       </div>
 
       {showModal && (
-        <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-lg">
+        <div className="modal show d-block promotion-modal-backdrop" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <div className="modal-dialog modal-lg promotion-modal-dialog">
             <div className="modal-content">
               <div className="modal-header">
                 <h5 className="modal-title">
@@ -491,7 +491,7 @@ function Promotions() {
                     )}
 
                     {formData.applies_to === 'packages' && (
-                      <div className="col-12">
+                      <div className="col-12 promotion-package-block">
                         <input
                           type="search"
                           className="form-control form-control-sm mb-2"
@@ -499,7 +499,11 @@ function Promotions() {
                           value={packageSearch}
                           onChange={(e) => setPackageSearch(e.target.value)}
                         />
-                        <div className="border rounded p-2 promotion-picker">
+                        <div
+                          className={`border rounded p-2 promotion-picker promotion-package-picker${
+                            filteredPackages.length > 4 ? ' is-two-col' : ''
+                          }`}
+                        >
                           {filteredPackages.length === 0 ? (
                             <p className="text-muted small mb-0">{t('noPackages')}</p>
                           ) : (

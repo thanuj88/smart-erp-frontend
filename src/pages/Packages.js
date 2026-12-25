@@ -48,6 +48,7 @@ function Packages() {
   const [form, setForm] = useState(emptyForm());
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [zoneError, setZoneError] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -71,6 +72,7 @@ function Packages() {
   const openCreate = () => {
     setEditing(null);
     setForm({ ...emptyForm(), resource_ids: resources.map((resource) => String(resource.id)) });
+    setZoneError('');
     setShowModal(true);
   };
 
@@ -91,14 +93,30 @@ function Packages() {
       advance_percent: String(pkg.advance_percent ?? 25),
       is_active: pkg.is_active !== false,
     });
+    setZoneError('');
     setShowModal(true);
   };
 
   const save = async (event) => {
     event.preventDefault();
+    if (!form.name.trim()) {
+      const nameInput = event.target.querySelector('#package-name');
+      if (nameInput) {
+        nameInput.setCustomValidity(t('packageNameRequired'));
+        nameInput.reportValidity();
+        nameInput.setCustomValidity('');
+      }
+      return;
+    }
+    if (!form.resource_ids.length) {
+      setZoneError(t('chooseAtLeastOneZone', { resource: term('resource').toLowerCase() }));
+      return;
+    }
+    setZoneError('');
     try {
       const payload = {
         ...form,
+        name: form.name.trim(),
         base_minutes: Number(form.base_minutes),
         base_price: Number(form.base_price),
         extension_minutes: Number(form.extension_minutes),
@@ -151,6 +169,7 @@ function Packages() {
         ? prev.resource_ids.filter((item) => item !== key)
         : [...prev.resource_ids, key],
     }));
+    setZoneError('');
   };
 
   if (loading) return <AdminLoading />;
@@ -210,8 +229,12 @@ function Packages() {
       </div>
 
       {showModal && (
-        <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-lg">
+        <div
+          className={`modal show d-block package-modal-backdrop${form.questions.length ? ' has-questions' : ''}`}
+          tabIndex="-1"
+          style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
+        >
+          <div className={`modal-dialog modal-lg package-modal-dialog${form.questions.length ? ' has-questions' : ''}`}>
             <div className="modal-content">
               <form onSubmit={save}>
                 <div className="modal-header">
@@ -221,36 +244,40 @@ function Packages() {
                 <div className="modal-body">
                   <div className="row g-3">
                     <div className="col-md-6">
-                      <label className="form-label" htmlFor="package-name">{t('name')}</label>
+                      <label className="form-label" htmlFor="package-name">{t('name')} *</label>
                       <input id="package-name" className="form-control" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
                     </div>
                     <div className="col-md-3">
-                      <label className="form-label" htmlFor="package-minutes">{t('baseMinutes')}</label>
+                      <label className="form-label" htmlFor="package-minutes">{t('baseMinutes')} *</label>
                       <input id="package-minutes" type="number" min="1" className="form-control" value={form.base_minutes} onChange={(e) => setForm({ ...form, base_minutes: e.target.value })} required />
                     </div>
                     <div className="col-md-3">
-                      <label className="form-label" htmlFor="package-price">{t('basePrice')}</label>
+                      <label className="form-label" htmlFor="package-price">{t('basePrice')} *</label>
                       <input id="package-price" type="number" min="0" step="0.01" className="form-control" value={form.base_price} onChange={(e) => setForm({ ...form, base_price: e.target.value })} required />
                     </div>
-                    <div className="col-md-3">
-                      <label className="form-label" htmlFor="package-ext-min">{t('extensionMinutes')}</label>
-                      <input id="package-ext-min" type="number" min="1" className="form-control" value={form.extension_minutes} onChange={(e) => setForm({ ...form, extension_minutes: e.target.value })} required />
-                    </div>
-                    <div className="col-md-3">
-                      <label className="form-label" htmlFor="package-ext-price">{t('extensionPrice')}</label>
-                      <input id="package-ext-price" type="number" min="0" step="0.01" className="form-control" value={form.extension_price} onChange={(e) => setForm({ ...form, extension_price: e.target.value })} required />
-                    </div>
-                    <div className="col-md-2">
-                      <label className="form-label" htmlFor="package-grace">{t('graceMinutes')}</label>
-                      <input id="package-grace" type="number" min="0" className="form-control" value={form.grace_minutes} onChange={(e) => setForm({ ...form, grace_minutes: e.target.value })} required />
-                    </div>
-                    <div className="col-md-2">
-                      <label className="form-label" htmlFor="package-included">{t('includedPeople')}</label>
-                      <input id="package-included" type="number" min="1" className="form-control" value={form.included_people} onChange={(e) => setForm({ ...form, included_people: e.target.value })} required />
-                    </div>
-                    <div className="col-md-2">
-                      <label className="form-label" htmlFor="package-extra">{t('extraPerson')}</label>
-                      <input id="package-extra" type="number" min="0" step="0.01" className="form-control" value={form.price_per_extra_person} onChange={(e) => setForm({ ...form, price_per_extra_person: e.target.value })} required />
+                    <div className="col-12">
+                      <div className="package-number-row">
+                        <div>
+                          <label className="form-label" htmlFor="package-ext-min">{t('extensionMinutes')} *</label>
+                          <input id="package-ext-min" type="number" min="1" className="form-control" value={form.extension_minutes} onChange={(e) => setForm({ ...form, extension_minutes: e.target.value })} required />
+                        </div>
+                        <div>
+                          <label className="form-label" htmlFor="package-ext-price">{t('extensionPrice')} *</label>
+                          <input id="package-ext-price" type="number" min="0" step="0.01" className="form-control" value={form.extension_price} onChange={(e) => setForm({ ...form, extension_price: e.target.value })} required />
+                        </div>
+                        <div>
+                          <label className="form-label" htmlFor="package-grace">{t('graceMinutes')} *</label>
+                          <input id="package-grace" type="number" min="0" className="form-control" value={form.grace_minutes} onChange={(e) => setForm({ ...form, grace_minutes: e.target.value })} required />
+                        </div>
+                        <div>
+                          <label className="form-label text-nowrap" htmlFor="package-included">{t('includedPeople')} *</label>
+                          <input id="package-included" type="number" min="1" className="form-control" value={form.included_people} onChange={(e) => setForm({ ...form, included_people: e.target.value })} required />
+                        </div>
+                        <div>
+                          <label className="form-label" htmlFor="package-extra">{t('extraPerson')}</label>
+                          <input id="package-extra" type="number" min="0" step="0.01" className="form-control" value={form.price_per_extra_person} onChange={(e) => setForm({ ...form, price_per_extra_person: e.target.value })} required />
+                        </div>
+                      </div>
                     </div>
                     {collectAdvance && (
                       <div className="col-md-2">
@@ -259,7 +286,7 @@ function Packages() {
                       </div>
                     )}
                     <div className="col-12">
-                      <div className="form-label">{term('resources')}</div>
+                      <div className="form-label">{term('resources')} *</div>
                       <div className="d-flex flex-wrap gap-2">
                         {resources.map((resource) => (
                           <label key={resource.id} className="form-check-label border rounded px-2 py-1">
@@ -273,6 +300,7 @@ function Packages() {
                           </label>
                         ))}
                       </div>
+                      {zoneError && <div className="text-danger small mt-1">{zoneError}</div>}
                     </div>
                     <div className="col-12">
                       <label className="form-check">
