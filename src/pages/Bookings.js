@@ -12,6 +12,9 @@ import { isEventVenue, usesBookingAdvance } from '../config/venueTypes';
 import { isPastBooking, localDate, timeLabel, toOffsetIso, weekdayKey } from '../utils/bookingTime';
 import { visibleBounds, wallParts } from '../utils/bookingCalendar';
 import { placesAt } from '../utils/floorCapacity';
+import { phoneValidationMessage } from '../utils/phone';
+import { useCustomerPhoneMatch } from '../hooks/useCustomerPhoneMatch';
+import CustomerPhoneMatch from '../components/CustomerPhoneMatch';
 
 const WAITING = new Set(['pending', 'reserved']);
 
@@ -95,7 +98,7 @@ function Bookings() {
   const { term, user } = useAuth();
   const eventVenue = isEventVenue(user?.venueProfile?.type);
   const collectAdvance = usesBookingAdvance(user?.venueProfile?.type);
-  const { formatMoney, symbol } = useTenantSettings();
+  const { formatMoney, symbol, settings } = useTenantSettings();
   const [view, setView] = useState('week');
   const [anchor, setAnchor] = useState(localDate());
   const [resources, setResources] = useState([]);
@@ -109,6 +112,13 @@ function Bookings() {
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(null);
   const [formError, setFormError] = useState('');
+  const [addCustomer, setAddCustomer] = useState(false);
+  const phoneMatch = useCustomerPhoneMatch(form?.customer_phone, showModal);
+  const alreadyCustomer = phoneMatch.status === 'matched';
+  const matchedName = alreadyCustomer
+    ? String(phoneMatch.customer?.name || '').trim()
+    : '';
+  const nameLocked = Boolean(matchedName);
   const [dayBookings, setDayBookings] = useState([]);
   const bounds = useMemo(() => visibleBounds(anchor, view), [anchor, view]);
 
@@ -230,6 +240,7 @@ function Bookings() {
     if (activeResources.length === 0) return;
     setForm(emptyForm(packages, activeResources, date, minutes, collectAdvance));
     setFormError('');
+    setAddCustomer(false);
     setShowModal(true);
   };
 
@@ -246,6 +257,19 @@ function Bookings() {
       setForm((prev) => ({ ...prev, customer_id: '' }));
     }
   };
+
+  useEffect(() => {
+    if (!phoneMatch.customer) return;
+    setForm((prev) => (prev ? {
+      ...prev,
+      customer_id: phoneMatch.customer.id || prev.customer_id,
+      customer_name: phoneMatch.customer.name || prev.customer_name,
+    } : prev));
+  }, [phoneMatch.customer]);
+
+  useEffect(() => {
+    if (alreadyCustomer) setAddCustomer(false);
+  }, [alreadyCustomer]);
 
   const create = async (event) => {
     event.preventDefault();
@@ -264,6 +288,13 @@ function Bookings() {
           : t('bookingHeld', { count: selectedPlaces?.remaining || 0, people: peopleWord }));
       }
       if (!form.resource_id) throw new Error(t('resource'));
+      if (addCustomer) {
+        if (!String(form.customer_name || '').trim()) {
+          throw new Error(eventVenue ? t('parentCustomerRequired') : t('customerNameRequired'));
+        }
+        const phoneError = phoneValidationMessage(form.customer_phone, settings?.countryCode);
+        if (phoneError) throw new Error(phoneError);
+      }
       const created = await bookingService.create({
         event_booking: true,
         resource_id: form.resource_id,
@@ -271,6 +302,7 @@ function Bookings() {
         customer_id: form.customer_id || null,
         customer_name: form.customer_name,
         customer_phone: form.customer_phone,
+        add_customer: addCustomer,
         child_name: eventVenue ? form.child_name : '',
         child_count: eventVenue ? Number(form.child_count) : undefined,
         adult_count: eventVenue ? Number(form.adult_count) : undefined,
@@ -399,18 +431,19 @@ function Bookings() {
                   {formError && <div className="alert alert-danger py-2">{formError}</div>}
                   <div className="row g-3">
                     <div className="col-md-6">
-                      <label className="form-label" htmlFor="booking-parent">{eventVenue ? t('parentCustomer') : t('customer')}</label>
+                      <label className="form-label" htmlFor="booking-parent">{eventVenue ? t('parentCustomer') : t('customer')}{addCustomer ? ' *' : ''}</label>
                       <input
                         id="booking-parent"
-                        className="form-control"
-                        value={form.customer_name}
+                        className={`form-control${nameLocked ? ' bg-light' : ''}`}
+                        value={nameLocked ? matchedName : form.customer_name}
                         onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
                         required
+                        readOnly={nameLocked}
                         autoFocus
                       />
                     </div>
                     <div className="col-md-6">
-                      <label className="form-label" htmlFor="booking-phone">{t('phone')}</label>
+                      <label className="form-label" htmlFor="booking-phone">{t('phone')}{addCustomer ? ' *' : ''}</label>
                       <input
                         id="booking-phone"
                         className="form-control"
@@ -421,6 +454,7 @@ function Bookings() {
                         onBlur={(e) => lookup(e.target.value)}
                         required
                       />
+                      <CustomerPhoneMatch status={phoneMatch.status} customer={phoneMatch.customer} showNew={addCustomer} />
                     </div>
                     {eventVenue && (
                       <div className="col-md-6">
@@ -686,6 +720,25 @@ function Bookings() {
                   </div>
                 </div>
                 <div className="modal-footer">
+                  <button
+                    type="button"
+                    className={`btn me-auto ${
+                      alreadyCustomer || phoneMatch.status === 'loading'
+                        ? 'btn-outline-secondary'
+                        : addCustomer
+                          ? 'btn-primary'
+                          : 'btn-outline-primary'
+                    }`}
+                    aria-pressed={addCustomer}
+                    disabled={alreadyCustomer || phoneMatch.status === 'loading'}
+                    title={alreadyCustomer ? t('addCustomerAlready') : t('addCustomerHelp')}
+                    onClick={() => {
+                      setAddCustomer((on) => !on);
+                      setFormError('');
+                    }}
+                  >
+                    {t('addCustomer')}
+                  </button>
                   <button type="button" className="btn btn-outline-secondary" onClick={() => setShowModal(false)}>{t('Cancel')}</button>
                   <button type="submit" className="btn btn-primary" disabled={timeBlocked || pastBlocked}>{t('saveBooking')}</button>
                 </div>
