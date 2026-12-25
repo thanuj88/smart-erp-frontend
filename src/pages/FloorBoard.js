@@ -19,6 +19,9 @@ import { checkoutLines } from '../utils/sessionBill';
 import { applyPackagePrice } from '../utils/promotions';
 import { packageSoldOnResource } from '../utils/packageResources';
 import { priceSession } from '../utils/sessionPricing';
+import { phoneValidationMessage } from '../utils/phone';
+import { useCustomerPhoneMatch } from '../hooks/useCustomerPhoneMatch';
+import CustomerPhoneMatch from '../components/CustomerPhoneMatch';
 
 const OPEN = new Set(['pending', 'reserved', 'checked_in']);
 
@@ -381,6 +384,7 @@ function FloorBoard() {
           packages={packages}
           promotions={promotions}
           formatMoney={formatMoney}
+          countryCode={settings?.countryCode}
           peopleWord={peopleWord}
           resourceWord={resourceWord}
           onClose={() => setCheckInFor(null)}
@@ -508,7 +512,7 @@ function FloorBoard() {
   );
 }
 
-function CheckInModal({ resources, initialResource, bookings, now, packages, promotions, formatMoney, peopleWord, resourceWord, onClose, onSaved, onError }) {
+function CheckInModal({ resources, initialResource, bookings, now, packages, promotions, formatMoney, countryCode, peopleWord, resourceWord, onClose, onSaved, onError }) {
   const { t } = useTranslation();
   const pickArea = resources.length > 1;
   const [resourceId, setResourceId] = useState(
@@ -522,9 +526,16 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
   const [people, setPeople] = useState('1');
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
+  const [addCustomer, setAddCustomer] = useState(false);
   const [answers, setAnswers] = useState({});
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const phoneMatch = useCustomerPhoneMatch(guestPhone, true);
+  const alreadyCustomer = phoneMatch.status === 'matched';
+  const matchedName = alreadyCustomer
+    ? String(phoneMatch.customer?.name || '').trim()
+    : '';
+  const nameLocked = Boolean(matchedName);
   const selected = offered.find((pkg) => String(pkg.id) === packageId);
   const selectedPrice = selected ? applyPackagePrice(selected.base_price, selected.id, promotions) : null;
   const priceFactor = selectedPrice?.listPrice > 0 ? selectedPrice.price / selectedPrice.listPrice : 1;
@@ -541,6 +552,16 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
   const places = resource ? occupancy(bookings, resource, session.from, session.to, now) : { remaining: 0, capacity: 0 };
   const requested = selected?.book_whole ? (places.capacity || Number(people) || 1) : Number(people);
   const blocked = Boolean(resource) && (places.remaining < 1 || requested > places.remaining);
+
+  useEffect(() => {
+    if (phoneMatch.customer?.name) {
+      setGuestName(phoneMatch.customer.name);
+    }
+  }, [phoneMatch.customer]);
+
+  useEffect(() => {
+    if (alreadyCustomer) setAddCustomer(false);
+  }, [alreadyCustomer]);
 
   const chooseResource = (next) => {
     const nextId = String(next.id);
@@ -562,6 +583,17 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
       setFormError(t('walkInHeld', { count: places.remaining, people: peopleWord }));
       return;
     }
+    if (addCustomer) {
+      if (!guestName.trim()) {
+        setFormError(t('guestNameRequired'));
+        return;
+      }
+      const phoneError = phoneValidationMessage(guestPhone, countryCode);
+      if (phoneError) {
+        setFormError(phoneError);
+        return;
+      }
+    }
     setSaving(true);
     setFormError('');
     try {
@@ -571,6 +603,7 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
         people: Number(people),
         customer_name: guestName.trim() || null,
         customer_phone: guestPhone.trim() || null,
+        add_customer: addCustomer,
         answers,
         starts_at: toOffsetIso(new Date()),
         walk_in: true,
@@ -661,9 +694,16 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
                 <label className="form-label" htmlFor="floor-people">{t('people')}</label>
                 <input id="floor-people" type="number" min="1" max={resource ? Math.max(1, places.remaining) : undefined} className="form-control mb-2" value={people} onChange={(e) => setPeople(e.target.value)} required />
                 {quote && <p className="small text-muted mb-2">{t('charge')} {formatMoney(quote.charge)}</p>}
-                <label className="form-label" htmlFor="floor-guest">{t('guestName')}</label>
-                <input id="floor-guest" className="form-control mb-2" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
-                <label className="form-label" htmlFor="floor-phone">{t('phone')}</label>
+                <label className="form-label" htmlFor="floor-guest">{t('guestName')}{addCustomer ? ' *' : ''}</label>
+                <input
+                  id="floor-guest"
+                  className={`form-control mb-2${nameLocked ? ' bg-light' : ''}`}
+                  value={nameLocked ? matchedName : guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  required={addCustomer}
+                  readOnly={nameLocked}
+                />
+                <label className="form-label" htmlFor="floor-phone">{t('phone')}{addCustomer ? ' *' : ''}</label>
                 <input
                   id="floor-phone"
                   className="form-control"
@@ -671,6 +711,7 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
                   autoComplete="tel"
                   placeholder={t('phoneLocalPlaceholder')}
                   value={guestPhone}
+                  required={addCustomer}
                   onChange={(e) => setGuestPhone(e.target.value)}
                   onBlur={async (e) => {
                     const phone = e.target.value.trim();
@@ -683,6 +724,7 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
                     }
                   }}
                 />
+                <CustomerPhoneMatch status={phoneMatch.status} customer={phoneMatch.customer} showNew={addCustomer} />
               </div>
               {questions.length > 0 && (
                 <div className="checkin-modal-questions">
@@ -705,6 +747,25 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
             </div>
           </div>
           <div className="modal-footer">
+            <button
+              type="button"
+              className={`btn me-auto ${
+                alreadyCustomer || phoneMatch.status === 'loading'
+                  ? 'btn-outline-secondary'
+                  : addCustomer
+                    ? 'btn-primary'
+                    : 'btn-outline-primary'
+              }`}
+              aria-pressed={addCustomer}
+              disabled={alreadyCustomer || phoneMatch.status === 'loading'}
+              title={alreadyCustomer ? t('addCustomerAlready') : t('addCustomerHelp')}
+              onClick={() => {
+                setAddCustomer((on) => !on);
+                setFormError('');
+              }}
+            >
+              {t('addCustomer')}
+            </button>
             <button type="button" className="btn btn-outline-secondary" onClick={onClose}>{t('Cancel')}</button>
             <button type="submit" className="btn btn-success" disabled={saving || !resource || !packageId || blocked}>{t('checkIn')}</button>
           </div>
