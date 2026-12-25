@@ -103,4 +103,18 @@ describe('places left for a new booking', () => {
     expect(placesAt(rows, hall, '2026-12-23', '15:00', 60, at).remaining).toBe(20);
     expect(placesAt(rows, hall, '2026-12-23', '15:30', 60, at).remaining).toBe(0);
   });
+
+  it('counts people who are checked in now against a later booking today', () => {
+    const inside = [booking({
+      id: 'in',
+      status: 'checked_in',
+      people: 8,
+      checked_in_at: '2026-12-23T13:10:00+02:00',
+      starts_at: '2026-12-23T13:10:00+02:00',
+      planned_ends_at: '2026-12-23T14:10:00+02:00',
+    })];
+    expect(placesAt(inside, hall, '2026-12-23', '16:00', 60, at).remaining).toBe(12);
+    expect(placesAt(inside, hall, '2026-12-23', '16:00', 60, at).inside).toBe(8);
+    expect(placesAt(inside, hall, '2026-12-24', '10:00', 60, at).remaining).toBe(20);
+  });
 });

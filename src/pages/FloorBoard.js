@@ -10,7 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { useBusinessName, useTenantSettings } from '../contexts/TenantSettingsContext';
 import { bookingService, customerService, itemService, packageService, promotionService, resourceService } from '../services';
-import { localDate, timeLabel, toOffsetIso } from '../utils/bookingTime';
+import { canCheckInBooked, checkInOpensAt, localDate, timeLabel, toOffsetIso } from '../utils/bookingTime';
 import { wallParts } from '../utils/bookingCalendar';
 import { occupancy, walkInWindow } from '../utils/floorCapacity';
 import { cancelChargeRequired, cancelGraceMinutes } from '../utils/cancelGrace';
@@ -94,11 +94,20 @@ function FloorBoard() {
       const [resourceRows, packageRows, bookings] = await Promise.all([
         resourceService.list(),
         packageService.list(),
-        bookingService.list(localDate()),
+        bookingService.list({
+          from: localDate(),
+          to: localDate(new Date(Date.now() + 24 * 60 * 60 * 1000)),
+        }),
       ]);
       setResources(resourceRows);
       setPackages(packageRows.filter((pkg) => pkg.is_active !== false));
-      const openRows = bookings.filter((booking) => OPEN.has(booking.status));
+      const today = localDate();
+      const openRows = bookings.filter((booking) => {
+        if (!OPEN.has(booking.status)) return false;
+        if (booking.status === 'checked_in') return true;
+        const startDay = wallParts(booking.starts_at)?.date;
+        return startDay === today || canCheckInBooked(booking);
+      });
       setRows(openRows);
       setCarts((prev) => {
         const next = { ...prev };
@@ -141,7 +150,7 @@ function FloorBoard() {
       await load();
       return result;
     } catch (err) {
-      setError(err.response?.data?.error || t('bookingSaveFailed'));
+      setError(err.response?.data?.error || err.message || t('bookingSaveFailed'));
       return null;
     } finally {
       setBusyId('');
@@ -315,6 +324,11 @@ function FloorBoard() {
             })}
             {arriving.map((booking) => {
               const start = bookedStart(booking);
+              const ready = canCheckInBooked(booking, now);
+              const opens = checkInOpensAt(booking.starts_at);
+              const opensLabel = Number.isFinite(opens)
+                ? timeLabel(new Date(opens).getHours() * 60 + new Date(opens).getMinutes())
+                : '';
               return (
               <article key={booking.id} className="session-card is-arriving">
                 <div className="session-card-top">
@@ -332,12 +346,23 @@ function FloorBoard() {
                 </div>
                 <strong className="session-guest">{booking.customer_name || t('walkIn')}</strong>
                 <p className="session-meta">{booking.package_name} · {booking.people} {peopleWord}</p>
-                <button type="button" className="btn btn-success" disabled={busyId === booking.id} onClick={() => act(booking.id, async () => {
-                  const checked = await bookingService.checkIn(booking.id, toOffsetIso(new Date()));
-                  printCheckin(checked);
-                  setSuccess(t('walkInStarted', { code: checked.checkin_code || '' }));
-                  return checked;
-                })}>
+                {!ready && opensLabel && (
+                  <p className="session-meta">{t('checkInOpensAt', { time: opensLabel })}</p>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  disabled={busyId === booking.id || !ready}
+                  onClick={() => act(booking.id, async () => {
+                    if (!canCheckInBooked(booking)) {
+                      throw new Error(t('checkInTooEarly'));
+                    }
+                    const checked = await bookingService.checkIn(booking.id, toOffsetIso(new Date()));
+                    printCheckin(checked);
+                    setSuccess(t('walkInStarted', { code: checked.checkin_code || '' }));
+                    return checked;
+                  })}
+                >
                   {t('checkIn')}
                 </button>
               </article>

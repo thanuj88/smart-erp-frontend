@@ -4478,13 +4478,13 @@ body {
 }
 
 .floor-cards {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.8rem;
 }
 
 .session-card {
-  width: 18.5rem;
+  width: auto;
   max-width: 100%;
   background: var(--dreams-surface);
   border: 1px solid var(--dreams-border);
@@ -4609,6 +4609,18 @@ body {
 .session-actions .btn {
   padding-left: 0.45rem;
   padding-right: 0.45rem;
+}
+
+@media (max-width: 991px) {
+  .floor-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 575px) {
+  .floor-cards {
+    grid-template-columns: 1fr;
+  }
 }
 
 .session-bill {
