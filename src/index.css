@@ -3517,6 +3517,95 @@ body {
   }
 }
 
+/* Booking adds the venue row. Keep Create account, Google sign-up and Sign In
+   on screen without a scrollbar. */
+@media (min-width: 992px) {
+  .auth-card--register:has(.auth-register-form.is-booking) {
+    padding-top: 0.7rem;
+    padding-bottom: 0.6rem;
+  }
+
+  .auth-card--register:has(.auth-register-form.is-booking) .auth-card-header {
+    margin-bottom: 0.15rem;
+  }
+
+  .auth-card--register:has(.auth-register-form.is-booking) .auth-register-intro {
+    margin-bottom: 0.3rem;
+  }
+
+  .auth-card--register:has(.auth-register-form.is-booking) .auth-register-subtitle {
+    display: none;
+  }
+
+  .auth-register-form.is-booking {
+    gap: 0.4rem;
+  }
+
+  .auth-register-form.is-booking .biz-card {
+    min-height: 3.1rem;
+    padding: 0.4rem 0.65rem;
+  }
+
+  .auth-register-form.is-booking .biz-booking-drawer {
+    padding: 0.4rem 0.55rem 0.45rem;
+  }
+
+  .auth-register-form.is-booking .biz-picker-grid.is-compact .biz-card {
+    min-height: 2.35rem;
+    padding: 0.3rem 0.5rem;
+  }
+
+  .auth-register-form.is-booking .biz-picker-grid.is-compact .biz-card-desc {
+    display: none;
+  }
+
+  .auth-register-form.is-booking .auth-register-field .form-label {
+    margin-bottom: 0.15rem;
+  }
+
+  .auth-register-form.is-booking .auth-input,
+  .auth-register-form.is-booking .form-control.auth-input:not(.auth-input-wrap .auth-input),
+  .auth-register-form.is-booking .auth-input-wrap .auth-input {
+    min-height: 2.15rem;
+    padding-top: 0.28rem;
+    padding-bottom: 0.28rem;
+  }
+
+  .auth-register-form.is-booking .auth-register-field .form-text,
+  .auth-register-form.is-booking .auth-register-field .invalid-feedback {
+    margin-top: 0.1rem;
+  }
+
+  .auth-register-form.is-booking .auth-btn-primary,
+  .auth-register-form.is-booking .auth-btn-google {
+    min-height: 2.15rem;
+    padding: 0.28rem 0.85rem;
+  }
+
+  .auth-register-form.is-booking .auth-register-actions {
+    padding-top: 0.25rem;
+  }
+
+  .auth-register-form.is-booking .auth-register-actions-primary {
+    gap: 0.28rem;
+  }
+}
+
+@media (min-width: 992px) and (max-height: 700px) {
+  .auth-card--register:has(.auth-register-form.is-booking) .auth-title {
+    font-size: 1.05rem;
+    margin-bottom: 0;
+  }
+
+  .auth-register-form.is-booking {
+    gap: 0.28rem;
+  }
+
+  .auth-register-form.is-booking .biz-card {
+    min-height: 2.6rem;
+  }
+}
+
 /* Auth — simple pages (forgot / reset / verify) */
 .auth-page--simple {
   min-height: 100dvh;
