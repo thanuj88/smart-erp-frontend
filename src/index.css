@@ -180,6 +180,60 @@ body {
   overscroll-behavior: contain;
 }
 
+/* Add / edit zone modal — compact, sits closer to the top bar, no overlay scroll */
+.zone-modal-backdrop {
+  overflow: hidden;
+}
+
+.modal.show .zone-modal-dialog {
+  margin-top: calc(var(--dreams-topbar-height) + 4px);
+  margin-bottom: 8px;
+  max-height: calc(100dvh - var(--dreams-topbar-height) - 12px);
+}
+
+.zone-modal-dialog .modal-content {
+  overflow: visible;
+}
+
+.zone-modal-dialog .modal-header,
+.zone-modal-dialog .modal-footer {
+  padding: 0.6rem 1rem;
+}
+
+.zone-modal-dialog .modal-body {
+  overflow: visible;
+  padding: 0.7rem 1rem 0.45rem;
+}
+
+.zone-modal-dialog .form-label {
+  margin-bottom: 0.2rem;
+  font-size: 0.85rem;
+}
+
+.zone-modal-dialog .form-text {
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+}
+
+.zone-modal-dialog .form-control,
+.zone-modal-dialog .form-select {
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+}
+
+.zone-modal-dialog .form-check-label.border {
+  padding-top: 0.15rem !important;
+  padding-bottom: 0.15rem !important;
+}
+
+@media (max-width: 575px) {
+  .zone-modal-dialog .modal-body {
+    max-height: calc(100dvh - var(--dreams-topbar-height) - 8.5rem);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 /* Add User modal — compact layout, no scroll on laptop */
 .users-add-modal-backdrop {
   background-color: rgba(0, 0, 0, 0.5);

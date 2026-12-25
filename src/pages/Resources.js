@@ -190,8 +190,8 @@ function Resources() {
       </div>
 
       {showModal && (
-        <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog">
+        <div className="modal show d-block zone-modal-backdrop" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <div className="modal-dialog zone-modal-dialog">
             <div className="modal-content">
               <form onSubmit={save}>
                 <div className="modal-header">
@@ -199,19 +199,25 @@ function Resources() {
                   <button type="button" className="btn-close" onClick={() => setShowModal(false)} aria-label="Close"></button>
                 </div>
                 <div className="modal-body">
-                  <label className="form-label" htmlFor="resource-name">{t('name')}</label>
-                  <input id="resource-name" className="form-control mb-3" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-                  <label className="form-label" htmlFor="resource-capacity">{t('capacity')}</label>
-                  <input id="resource-capacity" type="number" min="1" className="form-control mb-3" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} required />
+                  <div className="row g-2 mb-2">
+                    <div className="col-8">
+                      <label className="form-label" htmlFor="resource-name">{t('name')}</label>
+                      <input id="resource-name" className="form-control" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+                    </div>
+                    <div className="col-4">
+                      <label className="form-label" htmlFor="resource-capacity">{t('capacity')}</label>
+                      <input id="resource-capacity" type="number" min="1" className="form-control" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} required />
+                    </div>
+                  </div>
                   <label className="form-label" htmlFor="resource-mode">{t('bookingMode')}</label>
                   <select id="resource-mode" className="form-select mb-1" value={form.booking_mode} onChange={(e) => setForm({ ...form, booking_mode: e.target.value })}>
                     <option value="exclusive">{t('bookingModeExclusive')}</option>
                     <option value="shared">{t('bookingModeShared')}</option>
                   </select>
-                  <div className="form-text mb-3">
+                  <div className="form-text mb-2">
                     {form.booking_mode === 'shared' ? t('bookingModeSharedHelp') : t('bookingModeExclusiveHelp')}
                   </div>
-                  <div className="row g-2 mb-3">
+                  <div className="row g-2 mb-2">
                     <div className="col">
                       <label className="form-label" htmlFor="resource-open">{t('opens')}</label>
                       <input id="resource-open" type="time" className="form-control" value={form.open} onChange={(e) => setForm({ ...form, open: e.target.value })} required />
@@ -221,7 +227,7 @@ function Resources() {
                       <input id="resource-close" type="time" className="form-control" value={form.close} onChange={(e) => setForm({ ...form, close: e.target.value })} required />
                     </div>
                   </div>
-                  <div className="mb-3">
+                  <div className="mb-2">
                     <div className="form-label">{t('closedDays')}</div>
                     <div className="d-flex flex-wrap gap-2">
                       {DAYS.map(([day, label]) => (
