@@ -624,7 +624,7 @@ function Bookings() {
                         </label>
                         <input
                           id={`booking-answer-${question.id}`}
-                          type={question.type === 'number' ? 'number' : 'text'}
+                          type={question.type === 'number' ? 'number' : question.type === 'date' ? 'date' : 'text'}
                           min={question.type === 'number' ? '0' : undefined}
                           className="form-control"
                           value={form.answers[question.id] || ''}

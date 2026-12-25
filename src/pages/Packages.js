@@ -11,6 +11,8 @@ import { useTenantSettings } from '../contexts/TenantSettingsContext';
 import { useAuth } from '../contexts/AuthContext';
 import { usesBookingAdvance } from '../config/venueTypes';
 
+const MAX_QUESTIONS = 4;
+
 const emptyForm = () => ({
   name: '',
   base_minutes: '60',
@@ -286,7 +288,7 @@ function Packages() {
                     </div>
                     <div className="col-12">
                       <div className="form-label">{t('bookingQuestions')}</div>
-                      <p className="small text-muted mb-2">{t('bookingQuestionsHelp')}</p>
+                      <p className="small text-muted mb-2">{t('bookingQuestionsHelp', { count: MAX_QUESTIONS })}</p>
                       {form.questions.map((question) => (
                         <div key={question.id} className="row g-2 align-items-end mb-2">
                           <div className="col-md-5">
@@ -310,6 +312,7 @@ function Packages() {
                             >
                               <option value="text">{t('questionText')}</option>
                               <option value="number">{t('questionNumber')}</option>
+                              <option value="date">{t('questionDate')}</option>
                             </select>
                           </div>
                           <div className="col-md-2">
@@ -332,7 +335,7 @@ function Packages() {
                                 questions: prev.questions.filter((item) => item.id !== question.id),
                               }))}
                             >
-                              {t('removeQuestion')}
+                              {t('remove')}
                             </button>
                           </div>
                         </div>
@@ -340,7 +343,7 @@ function Packages() {
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-primary"
-                        disabled={form.questions.length >= 8}
+                        disabled={form.questions.length >= MAX_QUESTIONS}
                         onClick={() => setForm((prev) => ({ ...prev, questions: [...prev.questions, newQuestion()] }))}
                       >
                         {t('addQuestion')}
