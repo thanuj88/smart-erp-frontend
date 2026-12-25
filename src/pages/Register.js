@@ -162,7 +162,10 @@ const Register = () => {
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="auth-form auth-register-form">
+      <form
+        onSubmit={handleSubmit}
+        className={`auth-form auth-register-form${form.businessType === 'booking' ? ' is-booking' : ''}`}
+      >
         <div className="auth-register-types">
           <BusinessTypePicker
             idPrefix="register"
