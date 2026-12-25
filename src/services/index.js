@@ -468,6 +468,11 @@ export const customerService = {
     const response = await api.put(`/customers/${id}`, payload);
     return response.data;
   },
+
+  delete: async (id) => {
+    const response = await api.delete(`/customers/${id}`);
+    return response.data;
+  },
 };
 
 export const installmentPlanService = {
