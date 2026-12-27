@@ -2275,9 +2275,10 @@ body {
 .report-page .sales-table col.col-qty { width: 4%; }
 .report-page .sales-table col.col-returned { width: 4.5%; }
 .report-page .sales-table col.col-flag { width: 10%; }
-.report-page .sales-table col.col-price { width: 13%; }
-.report-page .sales-table col.col-total { width: 13%; }
-.report-page .sales-table col.col-teller { width: 14.5%; }
+.report-page .sales-table col.col-price { width: 11%; }
+.report-page .sales-table col.col-total { width: 11%; }
+.report-page .sales-table col.col-tax { width: 9%; }
+.report-page .sales-table col.col-teller { width: 13.5%; }
 
 .report-page .sales-table thead th,
 .report-page .sales-table tbody td {

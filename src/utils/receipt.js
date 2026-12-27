@@ -254,12 +254,14 @@ export function createReturnReceiptPrintJob({ settings, currency, cashierName, r
     });
   }
   const refundCash = Number(result?.refund_cash) || 0;
+  const refundTax = Number(result?.refund_tax) || 0;
+  const refundValue = Number(result?.refund_value) || 0;
+  const exclusive = result?.tax_mode === 'exclusive';
   return {
     pageSize: receiptPrintPageSize(paper),
     preview: {
       businessName: resolveBusinessName(settings),
       currency,
-      taxRate: 0,
       receipt: { ...template, invoiceTitle: 'Return Receipt' },
       items: lines.map((line) => ({
         name: line.item_name,
@@ -269,8 +271,10 @@ export function createReturnReceiptPrintJob({ settings, currency, cashierName, r
       cashierName: cashierName || 'CASHIER',
       saleNumber: result?.return_number || `RET${Date.now()}`,
       soldAt: result?.created_at || new Date().toISOString(),
-      subtotal: Number(result?.refund_value) || 0,
-      tax: 0,
+      subtotal: exclusive ? Math.round((refundValue - refundTax) * 100) / 100 : refundValue,
+      tax: refundTax,
+      taxRate: Number(result?.tax_rate) || 0,
+      taxIncluded: result?.tax_mode === 'inclusive',
       total: refundCash,
       totalLabel: result?.return_type === 'cash' ? 'Cash refund' : 'Amount paid',
       tendered: refundCash,
