@@ -652,6 +652,17 @@ const si = {
   posClearOrder: 'ඇණවුම මකන්න',
   posVoid: 'අවලංගු කරන්න',
   posNicFormat: 'වලංගු ජාතික හැඳුනුම්පත් අංකයක් ඇතුළත් කරන්න (901234567V / 901234567X, හෝ ඉලක්කම් 12ක් උදා. 199012345678)',
+  exportCsv: 'Excel/CSV අපනයනය',
+  exportPreparing: 'සූදානම් කරමින්…',
+  exportDownload: 'බාගන්න',
+  exportFrom: 'සිට',
+  exportTo: 'දක්වා',
+  exportDatesOnly: 'මෙම දිනවල සියලු වාර්තා ඇතුළත් වේ. වගුවේ අනෙක් පෙරහන් යොදන්නේ නැත.',
+  exportOptionalDates: 'සියල්ලන්ම අපනයනය කිරීමට දින දෙකම හිස්ව තබන්න. දින යෙදූ විට, එම කාලයේ එකතු කළ අය පමණක් ඇතුළත් වේ.',
+  exportRangeRequired: 'ආරම්භක සහ අවසාන දිනය දෙකම තෝරන්න.',
+  exportRangeOrder: 'ආරම්භක දිනය අවසාන දිනයට පෙර හෝ එදිනම විය යුතුය.',
+  exportRangeTooLong: 'දින 366ක් හෝ ඊට අඩු කාල සීමාවක් තෝරන්න.',
+  exportFailed: 'දත්ත අපනයනය කළ නොහැකි විය.',
 };
 
 export default si;

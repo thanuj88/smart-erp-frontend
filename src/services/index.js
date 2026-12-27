@@ -554,6 +554,31 @@ export const expenseService = {
   createCategory: async (payload) => (await api.post('/expenses/categories', payload)).data,
 };
 
+export const exportService = {
+  /** CSV file for one dataset. `from` / `to` are days in this browser's time zone. */
+  download: async (type, { from, to } = {}) => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    try {
+      const response = await api.get(`/exports/${type}`, {
+        params: { from: from || undefined, to: to || undefined, tz },
+        responseType: 'blob',
+      });
+      return response.data;
+    } catch (error) {
+      // With responseType 'blob' the JSON error body arrives as a blob too.
+      const body = error.response?.data;
+      if (body instanceof Blob) {
+        try {
+          error.response.data = JSON.parse(await body.text());
+        } catch {
+          error.response.data = null;
+        }
+      }
+      throw error;
+    }
+  },
+};
+
 export const bookingService = {
   list: async (date) => {
     const params = {};

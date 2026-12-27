@@ -652,6 +652,17 @@ const it = {
   posClearOrder: 'Svuota ordine',
   posVoid: 'Annulla',
   posNicFormat: 'Inserisci un NIC valido (901234567V / 901234567X, oppure 12 cifre, ad es. 199012345678)',
+  exportCsv: 'Esporta Excel/CSV',
+  exportPreparing: 'Preparazione…',
+  exportDownload: 'Scarica',
+  exportFrom: 'Dal',
+  exportTo: 'Al',
+  exportDatesOnly: 'Include tutti i record di queste date. Gli altri filtri della tabella non vengono applicati.',
+  exportOptionalDates: 'Lascia vuote entrambe le date per esportare tutto. Con le date, sono inclusi solo gli elementi aggiunti in quel periodo.',
+  exportRangeRequired: 'Scegli una data iniziale e una data finale.',
+  exportRangeOrder: 'La data iniziale deve precedere o coincidere con quella finale.',
+  exportRangeTooLong: 'Scegli un periodo di massimo 366 giorni.',
+  exportFailed: 'Impossibile esportare i dati.',
 };
 
 export default it;

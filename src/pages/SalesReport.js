@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/TenantSettingsContext';
 import { formatOrderId } from '../utils/orderId';
 import PaginationBar from '../components/PaginationBar';
+import ExportButton from '../components/ExportButton';
 import DateRangePicker from '../components/DateRangePicker';
 import { usePagination } from '../hooks/usePagination';
 import { useTranslation } from 'react-i18next';
@@ -308,14 +309,17 @@ const SalesReport = () => {
                 {t('salesReportSubtitle')}
               </p>
             </div>
-            <div className="text-muted small">
-              <i className="bi bi-calendar3 me-1"></i>
-              {new Date().toLocaleDateString(undefined, {
-                weekday: 'long',
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-              })}
+            <div className="d-flex flex-wrap align-items-center gap-3">
+              <div className="text-muted small">
+                <i className="bi bi-calendar3 me-1"></i>
+                {new Date().toLocaleDateString(undefined, {
+                  weekday: 'long',
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                })}
+              </div>
+              <ExportButton type="sales" from={filterStartDate} to={filterEndDate} />
             </div>
           </div>
         </div>
