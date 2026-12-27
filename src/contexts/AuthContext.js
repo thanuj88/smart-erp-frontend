@@ -115,6 +115,9 @@ export const AuthProvider = ({ children }) => {
 
   const hasModule = (key) => userHasModule(user, key);
 
+  /** Paid features included in the shop's plan, such as 'export'. */
+  const hasPlanFeature = (key) => Boolean(user?.features?.includes(key));
+
   /** Venue wording (Courts, Zones) with a per-language override, falling back to the normal string. */
   const term = (key) => {
     const fallback = t(key);
@@ -141,6 +144,7 @@ export const AuthProvider = ({ children }) => {
     hasRole,
     hasPermission,
     hasModule,
+    hasPlanFeature,
     term,
     refreshUser,
   };

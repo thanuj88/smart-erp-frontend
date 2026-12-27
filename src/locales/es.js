@@ -652,6 +652,17 @@ const es = {
   posClearOrder: 'Vaciar pedido',
   posVoid: 'Anular',
   posNicFormat: 'Introduce un NIC válido (901234567V / 901234567X, o 12 dígitos, p. ej. 199012345678)',
+  exportCsv: 'Exportar Excel/CSV',
+  exportPreparing: 'Preparando…',
+  exportDownload: 'Descargar',
+  exportFrom: 'Desde',
+  exportTo: 'Hasta',
+  exportDatesOnly: 'Incluye todos los registros de estas fechas. No se aplican los demás filtros de la tabla.',
+  exportOptionalDates: 'Deja ambas fechas vacías para exportar todo. Con fechas, solo se incluye lo añadido en ese periodo.',
+  exportRangeRequired: 'Elige una fecha inicial y una fecha final.',
+  exportRangeOrder: 'La fecha inicial debe ser igual o anterior a la final.',
+  exportRangeTooLong: 'Elige un periodo de 366 días o menos.',
+  exportFailed: 'No se pudieron exportar los datos.',
 };
 
 export default es;

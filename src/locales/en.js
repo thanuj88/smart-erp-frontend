@@ -961,6 +961,17 @@ const en = {
   posClearOrder: 'Clear order',
   posVoid: 'Void',
   posNicFormat: 'Enter a valid NIC (901234567V / 901234567X, or 12 digits e.g. 199012345678)',
+  exportCsv: 'Export Excel/CSV',
+  exportPreparing: 'Preparing…',
+  exportDownload: 'Download',
+  exportFrom: 'From',
+  exportTo: 'To',
+  exportDatesOnly: 'Includes every record in these dates. Other table filters are not applied.',
+  exportOptionalDates: 'Leave both dates empty to export everyone. With dates, only those added in that period are included.',
+  exportRangeRequired: 'Choose both a from date and a to date.',
+  exportRangeOrder: 'The from date must be on or before the to date.',
+  exportRangeTooLong: 'Choose a range of 366 days or less.',
+  exportFailed: 'Could not export the data.',
 };
 
 export default en;

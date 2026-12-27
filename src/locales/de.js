@@ -652,6 +652,17 @@ const de = {
   posClearOrder: 'Bestellung leeren',
   posVoid: 'Stornieren',
   posNicFormat: 'Geben Sie eine gültige NIC ein (901234567V / 901234567X oder 12 Ziffern, z. B. 199012345678)',
+  exportCsv: 'Excel/CSV exportieren',
+  exportPreparing: 'Wird vorbereitet…',
+  exportDownload: 'Herunterladen',
+  exportFrom: 'Von',
+  exportTo: 'Bis',
+  exportDatesOnly: 'Enthält alle Einträge in diesem Zeitraum. Andere Tabellenfilter werden nicht angewendet.',
+  exportOptionalDates: 'Beide Daten leer lassen, um alle zu exportieren. Mit Zeitraum werden nur in dieser Zeit angelegte Einträge exportiert.',
+  exportRangeRequired: 'Wählen Sie ein Start- und ein Enddatum.',
+  exportRangeOrder: 'Das Startdatum darf nicht nach dem Enddatum liegen.',
+  exportRangeTooLong: 'Wählen Sie einen Zeitraum von höchstens 366 Tagen.',
+  exportFailed: 'Die Daten konnten nicht exportiert werden.',
 };
 
 export default de;
