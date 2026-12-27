@@ -91,8 +91,9 @@ const formatTimer = (seconds) => {
 function SellItems() {
   const { t } = useTranslation();
   const { formatMoney, currency, settings } = useCurrency();
-  const { user, hasModule } = useAuth();
+  const { user, hasModule, hasFeature } = useAuth();
   const installmentsOn = hasModule('installments');
+  const installmentSalesOn = installmentsOn && hasFeature('installments');
   const { confirm } = useConfirm();
   const { setSaleGuard } = usePosSaleGuard();
 
@@ -456,7 +457,7 @@ function SellItems() {
         const [categoriesData, itemsData, settingsData, promotionsData] = await Promise.all([
           categoryService.getAll(),
           itemService.getAvailable(),
-          installmentsOn ? installmentSettingsService.getAll().catch(() => []) : Promise.resolve([]),
+          installmentSalesOn ? installmentSettingsService.getAll().catch(() => []) : Promise.resolve([]),
           promotionService.getActive().catch(() => []),
         ]);
         setCategories(categoriesData);
@@ -489,7 +490,7 @@ function SellItems() {
     } finally {
       setLoading(false);
     }
-  }, [mode, t, installmentsOn]);
+  }, [mode, t, installmentsOn, installmentSalesOn]);
 
   useEffect(() => {
     loadData();
@@ -2025,7 +2026,7 @@ function SellItems() {
         <button type="button" className={`pos-mode-btn${mode === 'cash' ? ' active' : ''}`} onClick={() => setMode('cash')}>
           💰 {t('cashSale')}
         </button>
-        {installmentsOn && (
+        {installmentSalesOn && (
           <button
             type="button"
             className={`pos-mode-btn${mode === 'installment' ? ' active' : ''}`}

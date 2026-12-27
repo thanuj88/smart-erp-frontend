@@ -2,8 +2,8 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 
-const ProtectedRoute = ({ children, requireAdmin = false, requirePermission = null, requireModule = null }) => {
-  const { user, loading, hasPermission, hasModule, isAdmin, isSuperAdmin, getHomePath } = useAuth();
+const ProtectedRoute = ({ children, requireAdmin = false, requirePermission = null, requireModule = null, requireFeature = null }) => {
+  const { user, loading, hasPermission, hasModule, hasFeature, isAdmin, isSuperAdmin, getHomePath } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -36,6 +36,13 @@ const ProtectedRoute = ({ children, requireAdmin = false, requirePermission = nu
   if (requireModule) {
     const keys = Array.isArray(requireModule) ? requireModule : [requireModule];
     if (!keys.some((key) => hasModule(key))) {
+      return <Navigate to={isSuperAdmin ? '/platform' : getHomePath()} replace />;
+    }
+  }
+
+  if (requireFeature) {
+    const keys = Array.isArray(requireFeature) ? requireFeature : [requireFeature];
+    if (!keys.some((key) => hasFeature(key))) {
       return <Navigate to={isSuperAdmin ? '/platform' : getHomePath()} replace />;
     }
   }

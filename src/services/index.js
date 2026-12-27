@@ -131,6 +131,10 @@ export const platformService = {
     const response = await api.get('/platform/plans');
     return response.data;
   },
+  listFeatures: async () => {
+    const response = await api.get('/platform/features');
+    return response.data.features || [];
+  },
   createPlan: async (payload) => {
     const response = await api.post('/platform/plans', payload);
     return response.data;

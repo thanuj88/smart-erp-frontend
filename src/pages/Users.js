@@ -8,7 +8,8 @@ import { useTranslation } from 'react-i18next';
 
 const Users = () => {
   const { t } = useTranslation();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, hasFeature } = useAuth();
+  const accountantOn = hasFeature('accountantRole');
   const { confirm } = useConfirm();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -401,7 +402,7 @@ const Users = () => {
                             <option value="TELLER">{t('tellerCashier')}</option>
                             <option value="MANAGER">{t('manager')}</option>
                             <option value="INVENTORY">{t('inventory')}</option>
-                            <option value="ACCOUNTANT">{t('accountant')}</option>
+                            {accountantOn && <option value="ACCOUNTANT">{t('accountant')}</option>}
                           </>
                         )}
                       </select>

@@ -24,7 +24,7 @@ const TABS = [
 
 const Settings = () => {
   const { t } = useTranslation();
-  const { refreshUser, hasModule, user } = useAuth();
+  const { refreshUser, hasModule, hasFeature, user } = useAuth();
   const { settings, reloadSettings, setSettings } = useTenantSettings();
   const logoInputRef = useRef(null);
   const [activeTab, setActiveTab] = useState('store');
@@ -440,6 +440,8 @@ const Settings = () => {
                   />
                 </div>
                 <div className="col-md-4">
+                  {hasFeature('approvals') && (
+                  <>
                   <label htmlFor="cash-refund-threshold" className="form-label fw-semibold">
                     {t('cashRefundApproval')}
                   </label>
@@ -452,6 +454,8 @@ const Settings = () => {
                     value={formData.cashRefundApprovalThreshold}
                     onChange={(e) => setFormData((prev) => ({ ...prev, cashRefundApprovalThreshold: e.target.value }))}
                   />
+                  </>
+                  )}
                 </div>
               </div>
             )}
