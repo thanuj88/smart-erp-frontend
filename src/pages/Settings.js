@@ -33,6 +33,7 @@ const Settings = () => {
     currency: CURRENCY_OPTIONS[0].label,
     countryCode: DEFAULT_COUNTRY_CODE,
     taxRate: '0',
+    taxMode: 'none',
     lowStockThreshold: '15',
     discountLimits: emptyDiscountLimitForm(),
     refundWindowDays: '30',
@@ -62,6 +63,7 @@ const Settings = () => {
     businessName: formData.businessName,
     currency: selectedCurrency,
     taxRate: formData.taxRate,
+    taxMode: formData.taxMode,
     receipt: {
       ...formData.receipt,
       logo: removeReceiptLogo ? null : formData.receipt.logo,
@@ -75,6 +77,7 @@ const Settings = () => {
       currency: settings.currencyLabel || CURRENCY_OPTIONS[0].label,
       countryCode: settings.countryCode || DEFAULT_COUNTRY_CODE,
       taxRate: String(settings.taxRate ?? 0),
+      taxMode: settings.taxMode || 'none',
       lowStockThreshold: String(settings.lowStockThreshold ?? 15),
       discountLimits: {
         ...emptyDiscountLimitForm(),
@@ -174,6 +177,7 @@ const Settings = () => {
         currencySymbol: selectedCurrency.symbol,
         countryCode: formData.countryCode,
         taxRate: parseFloat(formData.taxRate) || 0,
+        taxMode: formData.taxMode || 'none',
         lowStockThreshold: parseInt(formData.lowStockThreshold, 10) || 0,
         discountLimits: Object.fromEntries(
           DISCOUNT_ROLE_FIELDS.map(([role]) => {
@@ -354,6 +358,22 @@ const Settings = () => {
                       ))}
                     </select>
                   </div>
+                </div>
+                <div className="col-md-6">
+                  <label htmlFor="settings-tax-mode" className="form-label fw-semibold">
+                    {t('taxMode')}
+                  </label>
+                  <select
+                    id="settings-tax-mode"
+                    name="taxMode"
+                    className="form-select"
+                    value={formData.taxMode}
+                    onChange={handleChange}
+                  >
+                    <option value="none">{t('taxModeNone')}</option>
+                    <option value="inclusive">{t('taxModeInclusive')}</option>
+                    <option value="exclusive">{t('taxModeExclusive')}</option>
+                  </select>
                 </div>
                 <div className="col-md-6">
                   <label htmlFor="settings-tax-rate" className="form-label fw-semibold">
