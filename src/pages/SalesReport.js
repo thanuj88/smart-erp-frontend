@@ -110,9 +110,10 @@ const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t, showInstallmen
 
 const SalesReport = () => {
   const { t } = useTranslation();
-  const { hasModule } = useAuth();
+  const { hasModule, hasFeature } = useAuth();
   const { formatMoney } = useCurrency();
   const showInstallments = hasModule('installments');
+  const showProfitReports = hasFeature('profitReports');
   const [allSales, setAllSales] = useState([]);
   const [returns, setReturns] = useState([]);
   const [overallSummary, setOverallSummary] = useState(null);
@@ -381,7 +382,7 @@ const SalesReport = () => {
             collectionsSub={t('collectionsMonth')}
             t={t}
             showInstallments={showInstallments}
-            showProfit
+            showProfit={showProfitReports}
           />
         )}
 
@@ -414,6 +415,7 @@ const SalesReport = () => {
                 icon="bi-wallet2"
               />
             </div>
+            {showProfitReports && (
             <div className="col-12 col-sm-6 col-xl-3">
               <MetricCard
                 label={t('profitAfterExpenses')}
@@ -423,6 +425,7 @@ const SalesReport = () => {
                 icon="bi-graph-up"
               />
             </div>
+            )}
             <div className="col-12 col-sm-6 col-xl-3">
               <MetricCard
                 label={t('taxCollected')}

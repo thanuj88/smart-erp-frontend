@@ -168,20 +168,20 @@ function AppRoutes() {
 
       <Route path="/categories" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE} requireModule="inventory"><Layout><Categories /></Layout></ProtectedRoute>} />
 
-      <Route path="/promotions" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE} requireModule="promotions"><Layout><Promotions /></Layout></ProtectedRoute>} />
+      <Route path="/promotions" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE} requireModule="promotions" requireFeature="promotions"><Layout><Promotions /></Layout></ProtectedRoute>} />
 
       <Route path="/resources" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE} requireModule="bookings"><Layout><Resources /></Layout></ProtectedRoute>} />
 
       <Route path="/packages" element={<ProtectedRoute requirePermission={PERMISSIONS.INVENTORY_MANAGE} requireModule="bookings"><Layout><Packages /></Layout></ProtectedRoute>} />
 
-      <Route path="/bookings" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.INVENTORY_MANAGE, PERMISSIONS.REPORTS_VIEW]} requireModule="bookings"><Layout><Bookings /></Layout></ProtectedRoute>} />
+      <Route path="/bookings" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.INVENTORY_MANAGE, PERMISSIONS.REPORTS_VIEW]} requireModule="bookings" requireFeature="eventBookings"><Layout><Bookings /></Layout></ProtectedRoute>} />
       <Route path="/check-in" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.INVENTORY_MANAGE, PERMISSIONS.REPORTS_VIEW]} requireModule="bookings"><Layout><FloorBoard /></Layout></ProtectedRoute>} />
 
       <Route path="/sell" element={<ProtectedRoute requirePermission={PERMISSIONS.SALES_CREATE} requireModule={['retailPos', 'sessions']}><PosLayout><PosRegister /></PosLayout></ProtectedRoute>} />
 
       <Route path="/sales-report" element={<ProtectedRoute requirePermission={PERMISSIONS.REPORTS_VIEW}><Layout><SalesReport /></Layout></ProtectedRoute>} />
 
-      <Route path="/expenses" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.REPORTS_VIEW, PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.USERS_MANAGE]}><Layout><Expenses /></Layout></ProtectedRoute>} />
+      <Route path="/expenses" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.REPORTS_VIEW, PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.USERS_MANAGE]} requireFeature="expenses"><Layout><Expenses /></Layout></ProtectedRoute>} />
 
       <Route path="/discounts" element={<ProtectedRoute requirePermission={PERMISSIONS.REPORTS_VIEW}><Layout><DiscountReport /></Layout></ProtectedRoute>} />
 
@@ -189,11 +189,11 @@ function AppRoutes() {
 
       <Route path="/users" element={<ProtectedRoute requirePermission={[PERMISSIONS.USERS_MANAGE, PERMISSIONS.USERS_VIEW]}><Layout><Users /></Layout></ProtectedRoute>} />
 
-      <Route path="/activity-log" element={<ProtectedRoute requirePermission={PERMISSIONS.USERS_MANAGE}><Layout><ActivityLog /></Layout></ProtectedRoute>} />
+      <Route path="/activity-log" element={<ProtectedRoute requirePermission={PERMISSIONS.USERS_MANAGE} requireFeature="activityLog"><Layout><ActivityLog /></Layout></ProtectedRoute>} />
 
       <Route path="/customers" element={<ProtectedRoute requirePermission={[PERMISSIONS.REPORTS_VIEW, PERMISSIONS.USERS_VIEW, PERMISSIONS.USERS_MANAGE]}><Layout><Customers /></Layout></ProtectedRoute>} />
 
-      <Route path="/installment-plans" element={<ProtectedRoute requireAdmin requireModule="installments"><Layout><InstallmentPlans /></Layout></ProtectedRoute>} />
+      <Route path="/installment-plans" element={<ProtectedRoute requireAdmin requireModule="installments" requireFeature="installments"><Layout><InstallmentPlans /></Layout></ProtectedRoute>} />
 
       <Route path="/installment-payments" element={<ProtectedRoute requirePermission={[PERMISSIONS.SALES_CREATE, PERMISSIONS.REPORTS_VIEW, PERMISSIONS.USERS_VIEW, PERMISSIONS.USERS_MANAGE]} requireModule="installments"><Layout><InstallmentPayments /></Layout></ProtectedRoute>} />
 

@@ -58,11 +58,11 @@ function cartFromAddOns(addOns) {
 
 function FloorBoard() {
   const { t } = useTranslation();
-  const { term, hasModule } = useAuth();
+  const { term, hasModule, hasFeature } = useAuth();
   const { confirm } = useConfirm();
   const { formatMoney, settings } = useTenantSettings();
   const storeName = useBusinessName();
-  const sellStock = hasModule('inventory');
+  const sellStock = hasModule('inventory') && hasFeature('bookingStock');
   const peopleWord = term('people').toLowerCase();
   const resourceWord = term('resource').toLowerCase();
   const [resources, setResources] = useState([]);
