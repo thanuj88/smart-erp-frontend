@@ -364,6 +364,17 @@ function fillLabel(booking, t) {
   return t('placesTaken', booking.fill);
 }
 
+function EventStatusBadge({ status }) {
+  const { t } = useTranslation();
+  if (status === 'pending') {
+    return <span className="bkcal-status-badge badge rounded-pill text-bg-warning">{t('pendingStatus')}</span>;
+  }
+  if (status === 'reserved' || status === 'confirmed') {
+    return <span className="bkcal-status-badge badge rounded-pill text-bg-success">{t('confirmed')}</span>;
+  }
+  return null;
+}
+
 function EventChip({ entry, resources, selected, compact, onSelect }) {
   const { t } = useTranslation();
   const color = resourceColor(resources, entry.booking.resource_id);
@@ -386,7 +397,8 @@ function EventChip({ entry, resources, selected, compact, onSelect }) {
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      {compact ? label : name}
+      <span className="bkcal-chip-label">{compact ? label : name}</span>
+      <EventStatusBadge status={entry.booking.status} />
     </button>
   );
 }
@@ -424,7 +436,10 @@ function EventBlock({ entry, resources, windowStart, windowSpan, selected, onSel
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      <span className="bkcal-event-time">{timeLabel(entry.start)}–{endLabel}</span>
+      <span className="bkcal-event-heading">
+        <span className="bkcal-event-time">{timeLabel(entry.start)}–{endLabel}</span>
+        <EventStatusBadge status={entry.booking.status} />
+      </span>
       <span className="bkcal-event-name">{name}</span>
       {entry.booking.resource_name && (
         <span className="bkcal-event-meta">
@@ -484,6 +499,10 @@ EventChip.propTypes = {
   selected: PropTypes.bool,
   compact: PropTypes.bool,
   onSelect: PropTypes.func.isRequired,
+};
+
+EventStatusBadge.propTypes = {
+  status: PropTypes.string,
 };
 
 EventBlock.propTypes = {

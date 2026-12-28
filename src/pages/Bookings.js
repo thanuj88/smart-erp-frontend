@@ -6,17 +6,24 @@ import AdminLoading from '../components/AdminLoading';
 import BookingCalendar from '../components/BookingCalendar';
 import { useAuth } from '../contexts/AuthContext';
 import { useConfirm } from '../contexts/ConfirmContext';
-import { useTenantSettings } from '../contexts/TenantSettingsContext';
+import { useBusinessName, useTenantSettings } from '../contexts/TenantSettingsContext';
 import { bookingService, customerService, packageService, resourceService } from '../services';
 import { isEventVenue, usesBookingAdvance } from '../config/venueTypes';
 import { isPastBooking, localDate, timeLabel, toOffsetIso, weekdayKey } from '../utils/bookingTime';
 import { visibleBounds, wallParts } from '../utils/bookingCalendar';
+import { bookingBalance } from '../utils/bookingBalance';
 import { placesAt } from '../utils/floorCapacity';
 import { phoneValidationMessage } from '../utils/phone';
 import { useCustomerPhoneMatch } from '../hooks/useCustomerPhoneMatch';
 import CustomerPhoneMatch from '../components/CustomerPhoneMatch';
+import ReceiptPrintLayer from '../components/ReceiptPrintLayer';
+import { getReceiptPaperSize, mergeReceipt, receiptPrintPageSize } from '../utils/receipt';
 
 const WAITING = new Set(['pending', 'reserved']);
+
+function paymentRequestKey() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 function moneyValue(value) {
   const number = Number(value);
@@ -98,7 +105,8 @@ function Bookings() {
   const { term, user } = useAuth();
   const eventVenue = isEventVenue(user?.venueProfile?.type);
   const collectAdvance = usesBookingAdvance(user?.venueProfile?.type);
-  const { formatMoney, symbol, settings } = useTenantSettings();
+  const { formatMoney, symbol, settings, currency } = useTenantSettings();
+  const storeName = useBusinessName();
   const [view, setView] = useState('week');
   const [anchor, setAnchor] = useState(localDate());
   const [resources, setResources] = useState([]);
@@ -110,9 +118,12 @@ function Bookings() {
   const [success, setSuccess] = useState('');
   const [selected, setSelected] = useState(null);
   const [showModal, setShowModal] = useState(false);
+  const [editingBooking, setEditingBooking] = useState(null);
   const [form, setForm] = useState(null);
   const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [addCustomer, setAddCustomer] = useState(false);
+  const [receiptJob, setReceiptJob] = useState(null);
   const phoneMatch = useCustomerPhoneMatch(form?.customer_phone, showModal);
   const alreadyCustomer = phoneMatch.status === 'matched';
   const matchedName = alreadyCustomer
@@ -188,6 +199,15 @@ function Bookings() {
     ? Number(selectedPackage.advance_percent)
     : collectAdvance ? 25 : 0;
   const advanceDue = collectAdvance ? requiredAdvance(form?.agreed_price, advancePercent) : 0;
+  const formAdvancePaid = editingBooking
+    ? (Number(editingBooking.advance_paid) || 0) + (Number(form?.additional_advance) || 0)
+    : Number(form?.advance_paid) || 0;
+  const formBalance = bookingBalance(
+    form?.agreed_price,
+    editingBooking
+      ? (Number(editingBooking.paid_amount ?? editingBooking.advance_paid) || 0) + (Number(form?.additional_advance) || 0)
+      : form?.advance_paid ?? 0
+  );
   const startTimes = startTimesFor(selectedResource, form?.date, selectedPackage?.base_minutes);
   const childLimit = Math.min(20, Number(selectedResource?.capacity) || 20);
   const playerLimit = Number(selectedResource?.capacity) || 1;
@@ -203,9 +223,12 @@ function Bookings() {
   const pastBlocked = Boolean(form?.date) && (
     form.date < localDate() || (form.start_time && isPastBooking(form.date, form.start_time))
   );
+  const dayBookingsForAvailability = dayBookings.filter(
+    (booking) => !editingBooking || String(booking.id) !== String(editingBooking.id)
+  );
   const selectedPlaces = form?.start_time && !pastBlocked
     ? placesAt(
-      dayBookings,
+      dayBookingsForAvailability,
       selectedResource,
       form.date,
       form.start_time,
@@ -229,7 +252,9 @@ function Bookings() {
       package_id: packageId,
       resource_id: resource ? String(resource.id) : '',
       agreed_price: moneyValue(price),
-      advance_paid: collectAdvance ? moneyValue(requiredAdvance(price, percent)) : '0.00',
+      advance_paid: editingBooking
+        ? current.advance_paid
+        : collectAdvance ? moneyValue(requiredAdvance(price, percent)) : '0.00',
       exclusive: pkg?.book_whole === true,
       players: String(pkg?.included_people || current.players || 1),
       answers: {},
@@ -238,7 +263,41 @@ function Bookings() {
 
   const openNew = (date, minutes) => {
     if (activeResources.length === 0) return;
+    setEditingBooking(null);
     setForm(emptyForm(packages, activeResources, date, minutes, collectAdvance));
+    setFormError('');
+    setAddCustomer(false);
+    setShowModal(true);
+  };
+
+  const openEdit = (booking) => {
+    const start = wallParts(booking.starts_at);
+    if (!start) {
+      setError(t('bookingSaveFailed'));
+      return;
+    }
+    setEditingBooking(booking);
+    setForm({
+      customer_name: booking.customer_name || '',
+      customer_phone: booking.customer_phone || '',
+      customer_id: booking.customer_id || '',
+      child_name: booking.child_name || '',
+      package_id: String(booking.package_id || ''),
+      resource_id: String(booking.resource_id || ''),
+      date: start.date,
+      start_time: timeLabel(start.minutes),
+      child_count: String(booking.child_count ?? 10),
+      adult_count: String(booking.adult_count ?? 10),
+      players: String(booking.people || 1),
+      agreed_price: moneyValue(booking.agreed_price),
+      additional_advance: '0.00',
+      advance_payment_key: paymentRequestKey(),
+      advance_method: 'cash',
+      status: booking.status === 'reserved' ? 'confirmed' : 'pending',
+      exclusive: booking.exclusive === true,
+      notes: booking.notes || '',
+      answers: Object.fromEntries((booking.answers || []).map((answer) => [answer.id, answer.value])),
+    });
     setFormError('');
     setAddCustomer(false);
     setShowModal(true);
@@ -271,10 +330,11 @@ function Bookings() {
     if (alreadyCustomer) setAddCustomer(false);
   }, [alreadyCustomer]);
 
-  const create = async (event) => {
+  const save = async (event) => {
     event.preventDefault();
     setError('');
     setFormError('');
+    setSaving(true);
     try {
       if (!form.start_time) throw new Error(t('chooseTime'));
       if (isPastBooking(form.date, form.start_time)) throw new Error(t('bookingPast'));
@@ -295,7 +355,7 @@ function Bookings() {
         const phoneError = phoneValidationMessage(form.customer_phone, settings?.countryCode);
         if (phoneError) throw new Error(phoneError);
       }
-      const created = await bookingService.create({
+      const payload = {
         event_booking: true,
         resource_id: form.resource_id,
         package_id: form.package_id,
@@ -309,27 +369,133 @@ function Bookings() {
         people: eventVenue ? undefined : Number(form.players),
         starts_at: toOffsetIso(new Date(`${form.date}T${form.start_time}:00`)),
         agreed_price: Number(form.agreed_price),
-        advance_paid: collectAdvance ? Number(form.advance_paid || 0) : 0,
-        advance_method: collectAdvance ? form.advance_method : '',
+        ...(editingBooking ? {} : {
+          advance_paid: collectAdvance ? Number(form.advance_paid || 0) : 0,
+          advance_method: collectAdvance ? form.advance_method : '',
+        }),
         status: form.status,
         exclusive: form.exclusive,
         notes: form.notes,
         answers: form.answers,
-      });
-      setSuccess(t('bookingCreated'));
+      };
+      let saved;
+      if (editingBooking) {
+        const additionalAdvance = Number(form.additional_advance) || 0;
+        const currentAdvance = Number(editingBooking.advance_paid) || 0;
+        const statusNeedsAdvance = form.status === 'confirmed' && currentAdvance < advanceDue;
+        const updatePayload = {
+          ...payload,
+          status: additionalAdvance > 0 && statusNeedsAdvance ? 'pending' : form.status,
+        };
+        saved = await bookingService.update(editingBooking.id, updatePayload);
+        setEditingBooking(saved);
+        if (additionalAdvance > 0) {
+          const payment = await bookingService.payAdvance(saved.id, {
+            amount: additionalAdvance,
+            payment_method: form.advance_method,
+            expected_paid_amount: Number(saved.paid_amount ?? saved.advance_paid) || 0,
+            idempotency_key: form.advance_payment_key,
+          });
+          saved = payment.booking;
+          setEditingBooking(saved);
+          setForm((previous) => ({
+            ...previous,
+            additional_advance: '0.00',
+            advance_payment_key: paymentRequestKey(),
+          }));
+          setReceiptJob(createBookingReceipt(saved, payment.payment_receipt));
+          if (form.status === 'confirmed' && saved.status !== 'reserved') {
+            saved = await bookingService.update(saved.id, { ...payload, status: 'confirmed' });
+            setEditingBooking(saved);
+          }
+        }
+      } else {
+        saved = await bookingService.create(payload);
+      }
+      setSuccess(t(editingBooking ? 'bookingUpdated' : 'bookingCreated'));
+      if (!editingBooking) setReceiptJob(createBookingReceipt(saved, saved.payment_receipt));
+      else setSelected(saved);
       setShowModal(false);
-      const starts = created.service_date || form.date;
+      setEditingBooking(null);
+      const starts = saved.service_date || form.date;
       if (starts < bounds.from || starts > bounds.to) setAnchor(starts);
       else await load();
     } catch (err) {
       const clash = err.response?.data?.booking;
       setFormError(clash ? t('slotTaken', { name: clash.customer_name || t('anotherBooking') }) : (err.response?.data?.error || err.message || t('bookingSaveFailed')));
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const createBookingReceipt = (booking, paymentReceipt) => {
+    const total = Number(booking.agreed_price) || 0;
+    const paid = Number(booking.paid_amount ?? booking.advance_paid) || 0;
+    const balance = bookingBalance(total, paid);
+    const sale = paymentReceipt?.sale || paymentReceipt?.sales?.[0];
+    const receipt = mergeReceipt(settings?.receipt, settings?.receiptFooter);
+    const paper = getReceiptPaperSize(receipt.paperSize);
+    const saleNumber = String(paymentReceipt?.order_number || booking.id).replace(/^#/, '');
+    const when = wallParts(booking.starts_at);
+    const dateTime = when ? `${when.date} ${timeLabel(when.minutes)}` : '';
+    const paymentAmount = Number(paymentReceipt?.total ?? paid) || 0;
+
+    return {
+      pageSize: receiptPrintPageSize(paper),
+      preview: {
+        businessName: storeName,
+        currency,
+        receipt,
+        taxMode: paymentReceipt?.charges?.taxMode || sale?.tax_mode || 'none',
+        taxRate: Number(paymentReceipt?.charges?.taxRate ?? sale?.tax_rate) || 0,
+        taxIncluded: (paymentReceipt?.charges?.taxMode || sale?.tax_mode) === 'inclusive',
+        items: [{
+          name: sale?.item_name || t('bookingPayment'),
+          note: [booking.package_name, booking.child_name || booking.customer_name, dateTime].filter(Boolean).join(' · '),
+          price: paymentAmount,
+        }],
+        cashierName: user?.full_name || user?.fullName || user?.username || 'CASHIER',
+        saleNumber,
+        soldAt: sale?.sale_date || new Date().toISOString(),
+        subtotal: paymentAmount,
+        tax: Number(sale?.tax_amount) || 0,
+        total: paymentAmount,
+        tendered: paymentAmount,
+        change: 0,
+        totalLabel: t('paymentReceived'),
+        tenderedLabel: t('paymentReceived'),
+        extraTotalLines: [
+          { label: t('bookingAgreedTotal'), value: total },
+          { label: t('bookingBalance'), value: balance },
+        ],
+        showChange: false,
+      },
+    };
   };
 
   const run = async (action, booking) => {
     setError('');
     try {
+      if (action === 'payBalance') {
+        const balance = bookingBalance(
+          booking.agreed_price,
+          booking.paid_amount ?? booking.advance_paid ?? 0
+        );
+        const ok = await confirm({
+          title: t('payBookingBalance'),
+          message: t('payBookingBalanceConfirm', { amount: formatMoney(balance) }),
+          confirmLabel: t('payBookingBalance'),
+          cancelLabel: t('Cancel'),
+          variant: 'primary',
+        });
+        if (!ok) return;
+        const result = await bookingService.payBalance(booking.id, { payment_method: 'cash' });
+        setSelected(result.booking);
+        setSuccess(t('bookingBalancePaid'));
+        setReceiptJob(createBookingReceipt(result.booking, result.payment_receipt));
+        await load();
+        return;
+      }
       if (action === 'cancel') {
         const start = wallParts(booking.starts_at);
         const ok = await confirm({
@@ -357,7 +523,14 @@ function Bookings() {
 
   const startClock = selected ? wallParts(selected.starts_at) : null;
   const endClock = selected ? wallParts(selected.planned_ends_at) : null;
-  const selectedStatus = selected?.status === 'reserved' ? t('confirmed') : t(selected?.status);
+  const selectedStatus = selected?.status === 'reserved'
+    ? t('confirmed')
+    : selected?.status === 'pending' ? t('pendingStatus') : t(selected?.status);
+  const selectedStatusClass = selected?.status === 'pending'
+    ? 'text-bg-warning'
+    : selected?.status === 'reserved' ? 'text-bg-success' : 'text-bg-secondary';
+  const selectedPaid = Number(selected?.paid_amount ?? selected?.advance_paid ?? 0) || 0;
+  const selectedBalance = bookingBalance(selected?.agreed_price, selectedPaid);
 
   return (
     <div className="page-content bookings-page">
@@ -380,32 +553,78 @@ function Bookings() {
       >
         {selected && (
           <div className="bkcal-detail is-selected">
-            <div>
-              <strong>{selected.child_name || selected.customer_name || t('walkIn')}</strong>
-              <div className="text-muted">
-                {startClock ? timeLabel(startClock.minutes) : ''}
-                {endClock ? `–${timeLabel(endClock.minutes)}` : ''}
-                {' · '}
-                {selected.resource_name} · {selected.package_name} · {selectedStatus}
-                {selected.checkin_code ? ` · ${t('checkinCode', { code: selected.checkin_code })}` : ''}
+            <div className="bkcal-detail-content">
+              <div className="bkcal-detail-heading">
+                <strong>{selected.child_name || selected.customer_name || t('walkIn')}</strong>
+                <span className={`badge rounded-pill ${selectedStatusClass}`}>{selectedStatus}</span>
               </div>
-              <div className="small text-muted">
-                {selected.customer_name}
-                {selected.customer_phone ? ` · ${selected.customer_phone}` : ''}
-                {selected.agreed_price != null ? ` · ${formatMoney(selected.agreed_price)}` : ''}
-                {selected.advance_paid ? ` · ${t('advancePaidShort')} ${formatMoney(selected.advance_paid)}` : ''}
+              <div className="bkcal-detail-meta">
+                {(startClock || endClock) && (
+                  <span className="bkcal-detail-time">
+                    <i className="bi bi-clock me-1" />
+                    {startClock ? timeLabel(startClock.minutes) : ''}
+                    {endClock ? `–${timeLabel(endClock.minutes)}` : ''}
+                  </span>
+                )}
+                {selected.resource_name && <span className="badge bg-light text-dark border">{selected.resource_name}</span>}
+                {selected.package_name && <span className="badge bg-light text-dark border">{selected.package_name}</span>}
+                {selected.checkin_code && (
+                  <span className="badge bg-light text-dark border">
+                    {t('checkinCode', { code: selected.checkin_code })}
+                  </span>
+                )}
+                {selected.agreed_price != null && (
+                  <span className="badge bg-light text-dark border">
+                    {t('bookingAgreedTotal')}: {formatMoney(selected.agreed_price)}
+                  </span>
+                )}
               </div>
-              {(selected.answers || []).length > 0 && (
-                <ul className="list-unstyled small mb-0 mt-1">
-                  {selected.answers.map((answer) => (
-                    <li key={answer.id}><span className="text-muted">{answer.label}:</span> {answer.value}</li>
-                  ))}
-                </ul>
+              {(selected.customer_phone || (selected.child_name && selected.customer_name)) && (
+                <div className="bkcal-detail-contact small text-muted">
+                  {selected.child_name && selected.customer_name && (
+                    <span>{t('parentCustomer')}: {selected.customer_name}</span>
+                  )}
+                  {selected.customer_phone && <span>{selected.customer_phone}</span>}
+                </div>
               )}
-              {selected.notes && <div className="small mt-1">{selected.notes}</div>}
+              {selected.agreed_price != null && (
+                <div className="bkcal-detail-payments">
+                  <span className="badge rounded-pill text-bg-success">
+                    {t('amountPaid')}: {formatMoney(selectedPaid)}
+                  </span>
+                  <span className={`badge rounded-pill ${selectedBalance > 0 ? 'text-bg-warning' : 'text-bg-success'}`}>
+                    {t('bookingBalance')}: {formatMoney(selectedBalance)}
+                  </span>
+                </div>
+              )}
+              {(selected.answers || []).length > 0 && (
+                <div className="bkcal-detail-answers">
+                  {selected.answers.map((answer) => (
+                    <div key={answer.id} className="bkcal-detail-answer">
+                      <span>{answer.label}</span>
+                      <strong>{answer.value}</strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {selected.notes && (
+                <div className="bkcal-detail-notes">
+                  <span>{t('bookingNotes')}:</span> {selected.notes}
+                </div>
+              )}
             </div>
             {(WAITING.has(selected.status) || selected.status === 'checked_in') && (
-              <div className="d-flex flex-wrap gap-2">
+              <div className="bkcal-detail-actions">
+                {WAITING.has(selected.status) && (
+                  <button type="button" className="btn btn-outline-primary" onClick={() => openEdit(selected)}>
+                    <i className="bi bi-pencil me-1" />{t('editBooking')}
+                  </button>
+                )}
+                {WAITING.has(selected.status) && selectedBalance > 0 && (
+                  <button type="button" className="btn btn-primary" onClick={() => run('payBalance', selected)}>
+                    <i className="bi bi-cash-coin me-1" />{t('payBookingBalance')}
+                  </button>
+                )}
                 <button type="button" className="btn btn-outline-danger" onClick={() => run('cancel', selected)}>{t('cancelBooking')}</button>
               </div>
             )}
@@ -417,10 +636,20 @@ function Bookings() {
         <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
           <div className="modal-dialog modal-lg modal-dialog-scrollable">
             <div className="modal-content">
-              <form onSubmit={create}>
+              <form onSubmit={save}>
                 <div className="modal-header">
-                  <h5 className="modal-title">{eventVenue ? t('newEventBooking') : t('newBooking')}</h5>
-                  <button type="button" className="btn-close" onClick={() => setShowModal(false)} aria-label="Close"></button>
+                  <h5 className="modal-title">
+                    {editingBooking ? t('editBooking') : eventVenue ? t('newEventBooking') : t('newBooking')}
+                  </h5>
+                  <button
+                    type="button"
+                    className="btn-close"
+                    onClick={() => {
+                      setShowModal(false);
+                      setEditingBooking(null);
+                    }}
+                    aria-label="Close"
+                  />
                 </div>
                 <div className="modal-body">
                   <p className="text-muted small">
@@ -624,24 +853,50 @@ function Bookings() {
                     {collectAdvance && (
                       <>
                         <div className="col-md-6">
-                          <label className="form-label" htmlFor="booking-advance">{t('advancePaid', { symbol: symbol || '' })}</label>
+                          <label className="form-label" htmlFor="booking-advance">
+                            {t('addAdvancePayment', { symbol: symbol || '' })}
+                          </label>
                           <input
                             id="booking-advance"
+                            type="number"
+                            min="0"
+                            max={editingBooking
+                              ? Math.max(0, Number(form.agreed_price) - Number(editingBooking.paid_amount ?? editingBooking.advance_paid ?? 0))
+                              : form.agreed_price}
+                            step="0.01"
                             className="form-control"
-                            inputMode="decimal"
-                            value={form.advance_paid}
+                            value={editingBooking ? form.additional_advance : form.advance_paid}
                             onChange={(e) => {
                               const next = e.target.value;
-                              const paid = Number(next);
-                              setForm({
-                                ...form,
-                                advance_paid: next,
-                                status: form.status === 'confirmed' && !(paid >= advanceDue) ? 'pending' : form.status,
-                              });
+                              if (editingBooking) {
+                                const totalAdvance = (Number(editingBooking.advance_paid) || 0) + (Number(next) || 0);
+                                setForm({
+                                  ...form,
+                                  additional_advance: next,
+                                  advance_payment_key: paymentRequestKey(),
+                                  status: form.status === 'confirmed' && totalAdvance < advanceDue ? 'pending' : form.status,
+                                });
+                              } else {
+                                const paid = Number(next);
+                                setForm({
+                                  ...form,
+                                  advance_paid: next,
+                                  status: form.status === 'confirmed' && !(paid >= advanceDue) ? 'pending' : form.status,
+                                });
+                              }
                             }}
                             required
                           />
-                          <div className="form-text">{t('advanceShareHelp', { percent: advancePercent, amount: formatMoney(advanceDue) })}</div>
+                          {editingBooking && (
+                            <div className="form-text">
+                              {t('amountPaid')}: {formatMoney(editingBooking.paid_amount ?? editingBooking.advance_paid ?? 0)}
+                            </div>
+                          )}
+                          {!editingBooking && (
+                            <div className="form-text">
+                              {t('advanceShareHelp', { percent: advancePercent, amount: formatMoney(advanceDue) })}
+                            </div>
+                          )}
                         </div>
                         <div className="col-md-6">
                           <label className="form-label" htmlFor="booking-method">{t('advanceMethod')}</label>
@@ -656,6 +911,12 @@ function Bookings() {
                             <option value="card">{t('card')}</option>
                           </select>
                         </div>
+                        <div className="col-md-6">
+                          <label className="form-label d-block">{t('bookingBalance')}</label>
+                          <span className={`badge fs-6 ${formBalance > 0 ? 'bg-warning text-dark' : 'bg-success'}`}>
+                            {formatMoney(formBalance)}
+                          </span>
+                        </div>
                       </>
                     )}
                     <div className="col-md-6">
@@ -668,7 +929,7 @@ function Bookings() {
                         required
                       >
                         <option value="pending">{t('pendingStatus')}</option>
-                        <option value="confirmed" disabled={collectAdvance && Number(form.advance_paid) < advanceDue}>{t('confirmed')}</option>
+                        <option value="confirmed" disabled={collectAdvance && formAdvancePaid < advanceDue}>{t('confirmed')}</option>
                       </select>
                       {collectAdvance && <div className="form-text">{t('confirmNeedsAdvance')}</div>}
                     </div>
@@ -739,14 +1000,26 @@ function Bookings() {
                   >
                     {t('addCustomer')}
                   </button>
-                  <button type="button" className="btn btn-outline-secondary" onClick={() => setShowModal(false)}>{t('Cancel')}</button>
-                  <button type="submit" className="btn btn-primary" disabled={timeBlocked || pastBlocked}>{t('saveBooking')}</button>
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => {
+                      setShowModal(false);
+                      setEditingBooking(null);
+                    }}
+                  >
+                    {t('Cancel')}
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={saving || timeBlocked || pastBlocked}>
+                    {t('saveBooking')}
+                  </button>
                 </div>
               </form>
             </div>
           </div>
         </div>
       )}
+      <ReceiptPrintLayer job={receiptJob} onDone={() => setReceiptJob(null)} />
     </div>
   );
 }
