@@ -24,7 +24,7 @@ function span(booking, now) {
   return Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null;
 }
 
-/** Reserved guests still hold places while they overlap the window, or after they are due and have not checked in. */
+/** Reserved guests hold places while overlapping, or through the rest of their scheduled day if late. */
 export function holdsWindow(booking, from, to, now = from, holdLate = true) {
   if (!LIVE.has(booking?.status)) return false;
   const window = span(booking, now);
@@ -38,7 +38,12 @@ export function holdsWindow(booking, from, to, now = from, holdLate = true) {
   ) {
     return true;
   }
-  return holdLate && WAITING.has(booking.status) && window.start <= now && from <= now && to > now;
+  return holdLate
+    && WAITING.has(booking.status)
+    && window.start <= now
+    && from <= now
+    && to > now
+    && localDate(new Date(window.start)) === localDate(new Date(now));
 }
 
 export function occupancy(bookings, resource, from, to, now = from, holdLate = true) {

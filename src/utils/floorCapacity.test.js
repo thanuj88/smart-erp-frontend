@@ -67,6 +67,16 @@ describe('floor capacity before walk-in', () => {
     expect(occupancy(rows, hall, now, now + 60 * 60 * 1000, now).remaining).toBe(0);
   });
 
+  it('does not let a missed booking from a previous day block today', () => {
+    const rows = [booking({
+      starts_at: '2026-12-22T12:00:00+02:00',
+      planned_ends_at: '2026-12-22T13:00:00+02:00',
+    })];
+    const view = occupancy(rows, hall, now, now + 60 * 60 * 1000, now);
+    expect(view.held).toBe(0);
+    expect(view.remaining).toBe(20);
+  });
+
   it('counts pending bookings and people already inside', () => {
     const rows = [
       booking({ id: 'in', status: 'checked_in', people: 4, checked_in_at: '2026-12-23T13:10:00+02:00' }),

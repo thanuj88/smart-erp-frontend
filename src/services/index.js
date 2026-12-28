@@ -47,9 +47,6 @@ export const authService = {
 
   logout: async () => {
     const refreshToken = localStorage.getItem('refreshToken');
-    localStorage.removeItem('token');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
     if (refreshToken) {
       try {
         await api.post('/auth/logout', { refreshToken });
@@ -57,6 +54,9 @@ export const authService = {
         /* session cleared locally regardless */
       }
     }
+    localStorage.removeItem('token');
+    localStorage.removeItem('refreshToken');
+    localStorage.removeItem('user');
   },
 
   getCurrentUser: () => {
