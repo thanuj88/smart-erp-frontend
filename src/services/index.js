@@ -119,6 +119,10 @@ export const platformService = {
     const response = await api.post('/platform/tenants', payload);
     return response.data;
   },
+  deleteTenant: async (tenantId) => {
+    const response = await api.delete(`/platform/tenants/${tenantId}`);
+    return response.data;
+  },
   assignTenantPlan: async (tenantId, planCode) => {
     const response = await api.put(`/platform/tenants/${tenantId}/plan`, { planCode });
     return response.data;
