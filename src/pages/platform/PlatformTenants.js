@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { platformService } from '../../services';
 import PaginationBar from '../../components/PaginationBar';
 import { usePagination } from '../../hooks/usePagination';
@@ -26,19 +26,23 @@ const PlatformTenants = () => {
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(emptyForm());
-  const [deletingTenantId, setDeletingTenantId] = useState(null);
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [processingTenantId, setProcessingTenantId] = useState(null);
   const { confirm } = useConfirm();
 
-  const load = async () => {
-    const [t, p] = await Promise.all([platformService.listTenants(), platformService.listPlans()]);
+  const load = useCallback(async () => {
+    const [t, p] = await Promise.all([
+      platformService.listTenants(showDeleted),
+      platformService.listPlans(),
+    ]);
     setTenants(t);
     setPlans(p);
     setLoading(false);
-  };
+  }, [showDeleted]);
 
   useEffect(() => {
     load().catch((e) => setError(e.response?.data?.error || 'Load failed'));
-  }, []);
+  }, [load]);
 
   const {
     page,
@@ -47,7 +51,7 @@ const PlatformTenants = () => {
     total,
     totalPages,
     pageSize,
-  } = usePagination(tenants);
+  } = usePagination(tenants, { resetKey: showDeleted });
 
   const openCreate = () => {
     setForm(emptyForm());
@@ -96,14 +100,14 @@ const PlatformTenants = () => {
   const deleteTenant = async (tenant) => {
     const ok = await confirm({
       title: 'Delete tenant',
-      message: `Delete ${tenant.name}? This will block sign-in and remove it from this list. Business data will be retained.`,
+      message: `Delete ${tenant.name}? This blocks sign-in and hides it from the default list. Business data is retained, and you can restore the tenant later.`,
       confirmLabel: 'Delete tenant',
       cancelLabel: 'Cancel',
       variant: 'danger',
     });
     if (!ok) return;
 
-    setDeletingTenantId(String(tenant.id));
+    setProcessingTenantId(String(tenant.id));
     setError('');
     setMessage('');
     try {
@@ -113,7 +117,31 @@ const PlatformTenants = () => {
     } catch (err) {
       setError(err.response?.data?.error || 'Delete failed');
     } finally {
-      setDeletingTenantId(null);
+      setProcessingTenantId(null);
+    }
+  };
+
+  const restoreTenant = async (tenant) => {
+    const ok = await confirm({
+      title: 'Restore tenant',
+      message: `Restore ${tenant.name}? Its existing business data and user accounts will become available again.`,
+      confirmLabel: 'Restore tenant',
+      cancelLabel: 'Cancel',
+      variant: 'primary',
+    });
+    if (!ok) return;
+
+    setProcessingTenantId(String(tenant.id));
+    setError('');
+    setMessage('');
+    try {
+      await platformService.updateTenantStatus(tenant.id, 'active');
+      await load();
+      setMessage(`${tenant.name} was restored. Existing users can sign in again.`);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Restore failed');
+    } finally {
+      setProcessingTenantId(null);
     }
   };
 
@@ -157,10 +185,24 @@ const PlatformTenants = () => {
     <div className="page-content table-page">
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
         <h1 className="h3 mb-0">Tenants</h1>
-        <button type="button" className="btn btn-primary" onClick={openCreate}>
-          <i className="bi bi-plus-circle me-2"></i>
-          Create tenant
-        </button>
+        <div className="d-flex flex-wrap align-items-center gap-3">
+          <div className="form-check form-switch mb-0">
+            <input
+              id="showDeletedTenants"
+              className="form-check-input"
+              type="checkbox"
+              checked={showDeleted}
+              onChange={(event) => setShowDeleted(event.target.checked)}
+            />
+            <label className="form-check-label" htmlFor="showDeletedTenants">
+              Show deleted tenants
+            </label>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={openCreate}>
+            <i className="bi bi-plus-circle me-2"></i>
+            Create tenant
+          </button>
+        </div>
       </div>
 
       {message && (
@@ -193,82 +235,101 @@ const PlatformTenants = () => {
               </tr>
             </thead>
             <tbody>
-              {pageItems.map((t) => (
-                <tr key={t.id}>
-                  <td className="fw-semibold">{t.name}</td>
-                  <td><code>{t.slug}</code></td>
-                  <td>
-                    <select
-                      className="form-select form-select-sm mb-1"
-                      value={t.business_type || 'retail'}
-                      aria-label={`Business type for ${t.name}`}
-                      onChange={(e) => changeType(t, e.target.value, (t.enabled_modules || []).includes('inventory'), '')}
-                    >
-                      <option value="retail">Retail</option>
-                      <option value="booking">Booking</option>
-                    </select>
-                    {(t.business_type || 'retail') === 'booking' && (
-                      <label className="form-check small mb-0">
-                        <input
-                          type="checkbox"
-                          className="form-check-input"
-                          checked={(t.enabled_modules || []).includes('inventory')}
-                          onChange={(e) => changeType(t, 'booking', e.target.checked, t.venue_type || '')}
-                        />
-                        <span className="form-check-label">Stock items</span>
-                      </label>
-                    )}
-                  </td>
-                  <td>
-                    {(t.business_type || 'retail') === 'booking' ? (
+              {pageItems.map((t) => {
+                const isDeleted = String(t.status).toLowerCase() === 'deleted';
+                return (
+                  <tr key={t.id}>
+                    <td className="fw-semibold">{t.name}</td>
+                    <td><code>{t.slug}</code></td>
+                    <td>
+                      <select
+                        className="form-select form-select-sm mb-1"
+                        value={t.business_type || 'retail'}
+                        aria-label={`Business type for ${t.name}`}
+                        disabled={isDeleted}
+                        onChange={(e) => changeType(t, e.target.value, (t.enabled_modules || []).includes('inventory'), '')}
+                      >
+                        <option value="retail">Retail</option>
+                        <option value="booking">Booking</option>
+                      </select>
+                      {(t.business_type || 'retail') === 'booking' && (
+                        <label className="form-check small mb-0">
+                          <input
+                            type="checkbox"
+                            className="form-check-input"
+                            disabled={isDeleted}
+                            checked={(t.enabled_modules || []).includes('inventory')}
+                            onChange={(e) => changeType(t, 'booking', e.target.checked, t.venue_type || '')}
+                          />
+                          <span className="form-check-label">Stock items</span>
+                        </label>
+                      )}
+                    </td>
+                    <td>
+                      {(t.business_type || 'retail') === 'booking' ? (
+                        <select
+                          className="form-select form-select-sm"
+                          value={t.venue_type || ''}
+                          aria-label={`Venue type for ${t.name}`}
+                          disabled={isDeleted}
+                          onChange={(e) => changeType(t, 'booking', (t.enabled_modules || []).includes('inventory'), e.target.value)}
+                        >
+                          <option value="">General booking</option>
+                          {VENUE_TYPES.map((venue) => (
+                            <option key={venue.key} value={venue.key}>{venue.label}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="text-muted">-</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className={`badge ${String(t.status).toLowerCase() === 'active' ? 'bg-success' : 'bg-secondary'}`}>
+                        {t.status}
+                      </span>
+                    </td>
+                    <td>{t.plan_code || '-'}</td>
+                    <td>{t.user_count}</td>
+                    <td>
                       <select
                         className="form-select form-select-sm"
-                        value={t.venue_type || ''}
-                        aria-label={`Venue type for ${t.name}`}
-                        onChange={(e) => changeType(t, 'booking', (t.enabled_modules || []).includes('inventory'), e.target.value)}
+                        defaultValue={t.plan_code || 'trial'}
+                        disabled={isDeleted}
+                        onChange={(e) => changePlan(t.id, e.target.value)}
                       >
-                        <option value="">General booking</option>
-                        {VENUE_TYPES.map((venue) => (
-                          <option key={venue.key} value={venue.key}>{venue.label}</option>
+                        {plans.map((p) => (
+                          <option key={p.code} value={p.code}>
+                            {p.name}
+                          </option>
                         ))}
                       </select>
-                    ) : (
-                      <span className="text-muted">-</span>
-                    )}
-                  </td>
-                  <td>
-                    <span className={`badge ${String(t.status).toLowerCase() === 'active' ? 'bg-success' : 'bg-secondary'}`}>
-                      {t.status}
-                    </span>
-                  </td>
-                  <td>{t.plan_code || '-'}</td>
-                  <td>{t.user_count}</td>
-                  <td>
-                    <select
-                      className="form-select form-select-sm"
-                      defaultValue={t.plan_code || 'trial'}
-                      onChange={(e) => changePlan(t.id, e.target.value)}
-                    >
-                      {plans.map((p) => (
-                        <option key={p.code} value={p.code}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn btn-outline-danger btn-sm"
-                      aria-label={`Delete ${t.name}`}
-                      disabled={Number(t.id) === 0 || deletingTenantId === String(t.id)}
-                      onClick={() => deleteTenant(t)}
-                    >
-                      {deletingTenantId === String(t.id) ? 'Deleting...' : 'Delete'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td>
+                      {isDeleted ? (
+                        <button
+                          type="button"
+                          className="btn btn-outline-success btn-sm"
+                          aria-label={`Restore ${t.name}`}
+                          disabled={processingTenantId === String(t.id)}
+                          onClick={() => restoreTenant(t)}
+                        >
+                          {processingTenantId === String(t.id) ? 'Restoring...' : 'Restore'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-outline-danger btn-sm"
+                          aria-label={`Delete ${t.name}`}
+                          disabled={Number(t.id) === 0 || processingTenantId === String(t.id)}
+                          onClick={() => deleteTenant(t)}
+                        >
+                          {processingTenantId === String(t.id) ? 'Deleting...' : 'Delete'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
