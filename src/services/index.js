@@ -111,8 +111,8 @@ export const platformService = {
     const response = await api.get('/platform/reports');
     return response.data;
   },
-  listTenants: async () => {
-    const response = await api.get('/platform/tenants');
+  listTenants: async (includeDeleted = false) => {
+    const response = await api.get('/platform/tenants', { params: { includeDeleted } });
     return response.data;
   },
   createTenant: async (payload) => {
@@ -121,6 +121,10 @@ export const platformService = {
   },
   deleteTenant: async (tenantId) => {
     const response = await api.delete(`/platform/tenants/${tenantId}`);
+    return response.data;
+  },
+  updateTenantStatus: async (tenantId, status) => {
+    const response = await api.patch(`/platform/tenants/${tenantId}/status`, { status });
     return response.data;
   },
   assignTenantPlan: async (tenantId, planCode) => {
