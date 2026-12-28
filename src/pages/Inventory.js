@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { itemService, categoryService, PERMISSIONS } from '../services';
 import { useAuth } from '../contexts/AuthContext';
 import PaginationBar from '../components/PaginationBar';
+import ExportButton from '../components/ExportButton';
 import { usePagination } from '../hooks/usePagination';
 import ProductThumbnail from '../components/ProductThumbnail';
 import ProductImageField from '../components/ProductImageField';
@@ -330,6 +331,7 @@ const Inventory = () => {
                   style={{ minWidth: 250 }}
                 />
               </div>
+              <ExportButton type="stock" dates="none" />
               {canManage && (
                 <button onClick={openAddModal} className="btn btn-primary">
                   <i className="bi bi-plus-circle me-2"></i>{t('addProduct')}

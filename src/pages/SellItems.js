@@ -35,6 +35,7 @@ import { isMemberLookupPending } from '../utils/memberLookup';
 import { planMatchesSearch } from '../utils/planSearch';
 import { billToReceiptItems, mergeReceipt, getReceiptPaperSize, receiptPrintPageSize, createInstallmentReceiptPrintJob, createReturnReceiptPrintJob } from '../utils/receipt';
 import { applyPromotionPrice, roundMoney } from '../utils/promotions';
+import { applyBillTax } from '../utils/salePricing';
 import { resolveBusinessName } from '../config/app';
 import ReceiptPrintLayer from '../components/ReceiptPrintLayer';
 import './SellItems.css';
@@ -90,8 +91,9 @@ const formatTimer = (seconds) => {
 function SellItems() {
   const { t } = useTranslation();
   const { formatMoney, currency, settings } = useCurrency();
-  const { user, hasModule } = useAuth();
+  const { user, hasModule, hasFeature } = useAuth();
   const installmentsOn = hasModule('installments');
+  const installmentSalesOn = installmentsOn && hasFeature('installments');
   const { confirm } = useConfirm();
   const { setSaleGuard } = usePosSaleGuard();
 
@@ -425,14 +427,15 @@ function SellItems() {
         preview: {
           businessName: resolveBusinessName(settings),
           currency,
-          taxRate: 0,
+          taxRate: extras.taxRate != null ? extras.taxRate : 0,
+          taxIncluded: extras.taxMode === 'inclusive',
           receipt: template,
           items: billToReceiptItems(billItems, currency),
           cashierName: user?.full_name || user?.fullName || user?.username || 'CASHIER',
           saleNumber: String(orderRef || '').replace(/^#/, '') || `S${Date.now()}`,
           soldAt: new Date().toISOString(),
-          subtotal: charged,
-          tax: 0,
+          subtotal: extras.subtotal != null ? extras.subtotal : charged,
+          tax: extras.tax != null ? extras.tax : 0,
           total: extras.total != null ? extras.total : charged,
           tendered: extras.tendered != null ? extras.tendered : charged,
           change: extras.change != null ? extras.change : 0,
@@ -454,7 +457,7 @@ function SellItems() {
         const [categoriesData, itemsData, settingsData, promotionsData] = await Promise.all([
           categoryService.getAll(),
           itemService.getAvailable(),
-          installmentsOn ? installmentSettingsService.getAll().catch(() => []) : Promise.resolve([]),
+          installmentSalesOn ? installmentSettingsService.getAll().catch(() => []) : Promise.resolve([]),
           promotionService.getActive().catch(() => []),
         ]);
         setCategories(categoriesData);
@@ -487,7 +490,7 @@ function SellItems() {
     } finally {
       setLoading(false);
     }
-  }, [mode, t, installmentsOn]);
+  }, [mode, t, installmentsOn, installmentSalesOn]);
 
   useEffect(() => {
     loadData();
@@ -672,8 +675,20 @@ function SellItems() {
     const discountAmount = discountEnabled
       ? roundMoney(Math.min(parseBillAmount(discount) + itemsTotal * (discountPct / 100), maxDiscount))
       : 0;
-    const grandTotal = roundMoney(Math.max(0, itemsTotal + shippingAmount - discountAmount));
-    return { itemsTotal, shippingAmount, shippingPct, discountAmount, discountPct, grandTotal };
+    const netTotal = roundMoney(Math.max(0, itemsTotal + shippingAmount - discountAmount));
+    const taxed = applyBillTax(netTotal, settings);
+    return {
+      itemsTotal,
+      shippingAmount,
+      shippingPct,
+      discountAmount,
+      discountPct,
+      netTotal,
+      taxAmount: taxed.taxAmount,
+      taxRate: taxed.taxRate,
+      taxMode: taxed.taxMode,
+      grandTotal: taxed.grandTotal,
+    };
   };
 
   const discountGate = assessPosDiscount({
@@ -854,9 +869,13 @@ function SellItems() {
       });
       const charges = calculateCharges();
       const bookedTotal = result?.total != null ? result.total : charges.grandTotal;
+      const bookedTax = result?.charges?.taxAmount != null ? result.charges.taxAmount : charges.taxAmount;
       printSaleReceipt(bill, {
         total: bookedTotal,
         tendered: bookedTotal,
+        tax: bookedTax,
+        taxRate: result?.charges?.taxRate != null ? result.charges.taxRate : charges.taxRate,
+        taxMode: result?.charges?.taxMode || charges.taxMode,
         adjustmentLines: getAdjustmentLines(charges),
       });
       setSuccess(t('posSaleCompleted'));
@@ -943,12 +962,16 @@ function SellItems() {
         ...discountApprovalFields(),
       });
       const preview = calculateInstallmentPreview();
+      const charges = calculateCharges();
       const bookedTotal = result?.total != null ? result.total : preview.total;
       printSaleReceipt(bill, {
         total: bookedTotal,
         tendered: preview.downPayment,
         tenderedLabel: 'Down payment',
         showChange: false,
+        tax: result?.charges?.taxAmount != null ? result.charges.taxAmount : charges.taxAmount,
+        taxRate: result?.charges?.taxRate != null ? result.charges.taxRate : charges.taxRate,
+        taxMode: result?.charges?.taxMode || charges.taxMode,
         adjustmentLines: getAdjustmentLines(),
         extraTotalLines: [
           { label: 'Balance', value: preview.remaining },
@@ -1924,6 +1947,15 @@ function SellItems() {
                 />
               </div>
             ) : null}
+            {calculateCharges().taxAmount > 0 ? (
+              <div className="pos-summary-row">
+                <span>
+                  {calculateCharges().taxMode === 'inclusive' ? t('taxIncluded') : t('tax')}
+                  {calculateCharges().taxRate > 0 ? ` (${calculateCharges().taxRate}%)` : ''}
+                </span>
+                <span>{formatMoney(calculateCharges().taxAmount)}</span>
+              </div>
+            ) : null}
             <div className="pos-summary-total">
               <span>{t('total')}</span>
               <span>{formatMoney(total)}</span>
@@ -1994,7 +2026,7 @@ function SellItems() {
         <button type="button" className={`pos-mode-btn${mode === 'cash' ? ' active' : ''}`} onClick={() => setMode('cash')}>
           💰 {t('cashSale')}
         </button>
-        {installmentsOn && (
+        {installmentSalesOn && (
           <button
             type="button"
             className={`pos-mode-btn${mode === 'installment' ? ' active' : ''}`}

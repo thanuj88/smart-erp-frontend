@@ -58,11 +58,11 @@ function cartFromAddOns(addOns) {
 
 function FloorBoard() {
   const { t } = useTranslation();
-  const { term, hasModule } = useAuth();
+  const { term, hasModule, hasFeature } = useAuth();
   const { confirm } = useConfirm();
   const { formatMoney, settings } = useTenantSettings();
   const storeName = useBusinessName();
-  const sellStock = hasModule('inventory');
+  const sellStock = hasModule('inventory') && hasFeature('bookingStock');
   const peopleWord = term('people').toLowerCase();
   const resourceWord = term('resource').toLowerCase();
   const [resources, setResources] = useState([]);
@@ -532,6 +532,7 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
   const [formError, setFormError] = useState('');
   const phoneMatch = useCustomerPhoneMatch(guestPhone, true);
   const alreadyCustomer = phoneMatch.status === 'matched';
+  const hasCustomerDetails = Boolean(guestName.trim() && guestPhone.trim());
   const matchedName = alreadyCustomer
     ? String(phoneMatch.customer?.name || '').trim()
     : '';
@@ -548,6 +549,7 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
       })
     : null;
   const questions = selected?.questions || [];
+  const saveAsCustomer = addCustomer || hasCustomerDetails;
   const session = walkInWindow(now, selected?.base_minutes || 60);
   const places = resource ? occupancy(bookings, resource, session.from, session.to, now) : { remaining: 0, capacity: 0 };
   const requested = selected?.book_whole ? (places.capacity || Number(people) || 1) : Number(people);
@@ -583,7 +585,7 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
       setFormError(t('walkInHeld', { count: places.remaining, people: peopleWord }));
       return;
     }
-    if (addCustomer) {
+    if (saveAsCustomer) {
       if (!guestName.trim()) {
         setFormError(t('guestNameRequired'));
         return;
@@ -603,7 +605,7 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
         people: Number(people),
         customer_name: guestName.trim() || null,
         customer_phone: guestPhone.trim() || null,
-        add_customer: addCustomer,
+        add_customer: saveAsCustomer,
         answers,
         starts_at: toOffsetIso(new Date()),
         walk_in: true,
@@ -724,7 +726,11 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
                     }
                   }}
                 />
-                <CustomerPhoneMatch status={phoneMatch.status} customer={phoneMatch.customer} showNew={addCustomer} />
+                <CustomerPhoneMatch
+                  status={phoneMatch.status}
+                  customer={phoneMatch.customer}
+                  showNew={addCustomer || (hasCustomerDetails && phoneMatch.status === 'none')}
+                />
               </div>
               {questions.length > 0 && (
                 <div className="checkin-modal-questions">

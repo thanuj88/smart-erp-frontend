@@ -47,9 +47,6 @@ export const authService = {
 
   logout: async () => {
     const refreshToken = localStorage.getItem('refreshToken');
-    localStorage.removeItem('token');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
     if (refreshToken) {
       try {
         await api.post('/auth/logout', { refreshToken });
@@ -57,6 +54,9 @@ export const authService = {
         /* session cleared locally regardless */
       }
     }
+    localStorage.removeItem('token');
+    localStorage.removeItem('refreshToken');
+    localStorage.removeItem('user');
   },
 
   getCurrentUser: () => {
@@ -130,6 +130,10 @@ export const platformService = {
   listPlans: async () => {
     const response = await api.get('/platform/plans');
     return response.data;
+  },
+  listFeatures: async () => {
+    const response = await api.get('/platform/features');
+    return response.data.features || [];
   },
   createPlan: async (payload) => {
     const response = await api.post('/platform/plans', payload);
@@ -552,6 +556,31 @@ export const expenseService = {
   delete: async (id) => (await api.delete(`/expenses/${id}`)).data,
   getCategories: async () => (await api.get('/expenses/categories')).data,
   createCategory: async (payload) => (await api.post('/expenses/categories', payload)).data,
+};
+
+export const exportService = {
+  /** CSV file for one dataset. `from` / `to` are days in this browser's time zone. */
+  download: async (type, { from, to } = {}) => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    try {
+      const response = await api.get(`/exports/${type}`, {
+        params: { from: from || undefined, to: to || undefined, tz },
+        responseType: 'blob',
+      });
+      return response.data;
+    } catch (error) {
+      // With responseType 'blob' the JSON error body arrives as a blob too.
+      const body = error.response?.data;
+      if (body instanceof Blob) {
+        try {
+          error.response.data = JSON.parse(await body.text());
+        } catch {
+          error.response.data = null;
+        }
+      }
+      throw error;
+    }
+  },
 };
 
 export const bookingService = {

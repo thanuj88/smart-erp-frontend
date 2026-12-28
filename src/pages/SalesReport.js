@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCurrency } from '../contexts/TenantSettingsContext';
 import { formatOrderId } from '../utils/orderId';
 import PaginationBar from '../components/PaginationBar';
+import ExportButton from '../components/ExportButton';
 import DateRangePicker from '../components/DateRangePicker';
 import { usePagination } from '../hooks/usePagination';
 import { useTranslation } from 'react-i18next';
@@ -95,14 +96,24 @@ const PeriodMetrics = ({ summary, formatMoney, collectionsSub, t, showInstallmen
         />
       </div>
     )}
+    <div className="col-12 col-sm-6 col-xl-3">
+      <MetricCard
+        label={t('taxCollected')}
+        value={formatMoney(summary?.total_tax || 0)}
+        sub={t('subTaxCollected')}
+        variant="metric-blue"
+        icon="bi-receipt-cutoff"
+      />
+    </div>
   </div>
 );
 
 const SalesReport = () => {
   const { t } = useTranslation();
-  const { hasModule } = useAuth();
+  const { hasModule, hasFeature } = useAuth();
   const { formatMoney } = useCurrency();
   const showInstallments = hasModule('installments');
+  const showProfitReports = hasFeature('profitReports');
   const [allSales, setAllSales] = useState([]);
   const [returns, setReturns] = useState([]);
   const [overallSummary, setOverallSummary] = useState(null);
@@ -299,14 +310,17 @@ const SalesReport = () => {
                 {t('salesReportSubtitle')}
               </p>
             </div>
-            <div className="text-muted small">
-              <i className="bi bi-calendar3 me-1"></i>
-              {new Date().toLocaleDateString(undefined, {
-                weekday: 'long',
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-              })}
+            <div className="d-flex flex-wrap align-items-center gap-3">
+              <div className="text-muted small">
+                <i className="bi bi-calendar3 me-1"></i>
+                {new Date().toLocaleDateString(undefined, {
+                  weekday: 'long',
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                })}
+              </div>
+              <ExportButton type="sales" from={filterStartDate} to={filterEndDate} />
             </div>
           </div>
         </div>
@@ -368,7 +382,7 @@ const SalesReport = () => {
             collectionsSub={t('collectionsMonth')}
             t={t}
             showInstallments={showInstallments}
-            showProfit
+            showProfit={showProfitReports}
           />
         )}
 
@@ -401,6 +415,7 @@ const SalesReport = () => {
                 icon="bi-wallet2"
               />
             </div>
+            {showProfitReports && (
             <div className="col-12 col-sm-6 col-xl-3">
               <MetricCard
                 label={t('profitAfterExpenses')}
@@ -408,6 +423,16 @@ const SalesReport = () => {
                 sub={t('subProfitAfterExpenses')}
                 variant="metric-teal"
                 icon="bi-graph-up"
+              />
+            </div>
+            )}
+            <div className="col-12 col-sm-6 col-xl-3">
+              <MetricCard
+                label={t('taxCollected')}
+                value={formatMoney(overallSummary?.total_tax || 0)}
+                sub={t('subTaxCollected')}
+                variant="metric-blue"
+                icon="bi-receipt-cutoff"
               />
             </div>
           </div>
@@ -432,6 +457,7 @@ const SalesReport = () => {
                         <col className="col-flag" />
                         <col className="col-price" />
                         <col className="col-total" />
+                        <col className="col-tax" />
                         <col className="col-teller" />
                       </colgroup>
                       <thead className="table-light">
@@ -445,6 +471,7 @@ const SalesReport = () => {
                           <th className="border-0 fw-semibold">{t('flag')}</th>
                           <th className="border-0 fw-semibold">{t('price')}</th>
                           <th className="border-0 fw-semibold">{t('total')}</th>
+                          <th className="border-0 fw-semibold">{t('tax')}</th>
                           <th className="border-0 fw-semibold">{t('teller')}</th>
                         </tr>
                         <tr className="report-filter-row">
@@ -515,6 +542,7 @@ const SalesReport = () => {
                           </th>
                           <th />
                           <th />
+                          <th />
                           <th>
                             <div className="report-teller-filter">
                               <select
@@ -545,7 +573,7 @@ const SalesReport = () => {
                       <tbody>
                         {paginatedSales.length === 0 ? (
                           <tr>
-                            <td colSpan={10} className="text-center py-5">
+                            <td colSpan={11} className="text-center py-5">
                               <i className="bi bi-receipt text-muted fs-1 mb-3 d-block"></i>
                               <h5 className="text-muted">{t('noSalesFound')}</h5>
                               <p className="text-muted mb-0">
@@ -594,6 +622,7 @@ const SalesReport = () => {
                             <td className={`fw-semibold${isReturn ? ' text-danger' : ''}`}>
                               {formatMoney(sale.total || 0)}
                             </td>
+                            <td>{formatMoney(sale.tax_amount || 0)}</td>
                             <td>{sale.teller_name || '-'}</td>
                           </tr>
                           );

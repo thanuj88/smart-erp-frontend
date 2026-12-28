@@ -3,6 +3,7 @@ import { saleService } from '../services';
 import { useCurrency } from '../contexts/TenantSettingsContext';
 import { formatOrderId } from '../utils/orderId';
 import { useTranslation } from 'react-i18next';
+import ExportButton from '../components/ExportButton';
 
 const DiscountReport = () => {
   const { t } = useTranslation();
@@ -39,9 +40,12 @@ const DiscountReport = () => {
   return (
     <div className="container-fluid matte-page admin-page report-page table-page">
       <div className="row mb-3">
-        <div className="col-12">
-          <h1 className="h3 mb-1">{t('discountsReport')}</h1>
-          <p className="text-muted small mb-0">{t('discountsReportSubtitle')}</p>
+        <div className="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <div>
+            <h1 className="h3 mb-1">{t('discountsReport')}</h1>
+            <p className="text-muted small mb-0">{t('discountsReportSubtitle')}</p>
+          </div>
+          <ExportButton type="discounts" from={from} to={to} />
         </div>
       </div>
 

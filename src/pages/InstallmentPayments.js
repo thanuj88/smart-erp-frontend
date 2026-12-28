@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import PageHeader from '../components/PageHeader';
+import ExportButton from '../components/ExportButton';
 import AdminAlerts from '../components/AdminAlerts';
 import AdminLoading from '../components/AdminLoading';
 import ReceiptPrintLayer from '../components/ReceiptPrintLayer';
@@ -548,6 +549,7 @@ const InstallmentPayments = () => {
       <PageHeader
         title={t('installmentPayments')}
         subtitle={t('installmentPaymentsSubtitle')}
+        actions={<ExportButton type="installments" />}
       />
 
       <AdminAlerts

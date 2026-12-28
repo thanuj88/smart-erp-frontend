@@ -9,6 +9,7 @@ import PageHeader from '../components/PageHeader';
 import AdminAlerts from '../components/AdminAlerts';
 import AdminLoading from '../components/AdminLoading';
 import PaginationBar from '../components/PaginationBar';
+import ExportButton from '../components/ExportButton';
 import { usePagination } from '../hooks/usePagination';
 import { formatOrderId } from '../utils/orderId';
 import { sanitizeLocalPhoneInput, phoneValidationMessage } from '../utils/phone';
@@ -189,12 +190,15 @@ const Customers = () => {
         title={t('customerManagement')}
         subtitle={t(installmentsOn ? 'customersSubtitle' : 'customersSubtitlePlain')}
         actions={
-          canManage ? (
-            <button type="button" onClick={openAddModal} className="btn btn-primary">
-              <i className="bi bi-plus-circle me-2"></i>
-              {t('addCustomer')}
-            </button>
-          ) : null
+          <>
+            <ExportButton type="customers" dates="optional" />
+            {canManage ? (
+              <button type="button" onClick={openAddModal} className="btn btn-primary">
+                <i className="bi bi-plus-circle me-2"></i>
+                {t('addCustomer')}
+              </button>
+            ) : null}
+          </>
         }
       />
 

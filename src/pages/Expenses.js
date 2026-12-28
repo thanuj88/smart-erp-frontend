@@ -8,6 +8,7 @@ import AdminAlerts from '../components/AdminAlerts';
 import AdminLoading from '../components/AdminLoading';
 import { useConfirm } from '../contexts/ConfirmContext';
 import PaginationBar from '../components/PaginationBar';
+import ExportButton from '../components/ExportButton';
 import { usePagination } from '../hooks/usePagination';
 import { PERMISSIONS } from '../services';
 
@@ -206,6 +207,7 @@ function Expenses() {
         subtitle={t('expensesSubtitle')}
         actions={
           <>
+            <ExportButton type="expenses" />
             {isAdmin && (
               <button type="button" onClick={() => setShowCategoryModal(true)} className="btn btn-outline-primary">
                 <i className="bi bi-tags me-2"></i>
