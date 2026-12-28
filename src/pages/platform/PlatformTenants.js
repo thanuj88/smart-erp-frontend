@@ -26,6 +26,7 @@ const PlatformTenants = () => {
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(emptyForm());
+  const [deletingTenantId, setDeletingTenantId] = useState(null);
   const { confirm } = useConfirm();
 
   const load = async () => {
@@ -89,6 +90,30 @@ const PlatformTenants = () => {
       setMessage('Plan updated.');
     } catch (err) {
       setError(err.response?.data?.error || 'Update failed');
+    }
+  };
+
+  const deleteTenant = async (tenant) => {
+    const ok = await confirm({
+      title: 'Delete tenant',
+      message: `Delete ${tenant.name}? This will block sign-in and remove it from this list. Business data will be retained.`,
+      confirmLabel: 'Delete tenant',
+      cancelLabel: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    setDeletingTenantId(String(tenant.id));
+    setError('');
+    setMessage('');
+    try {
+      await platformService.deleteTenant(tenant.id);
+      await load();
+      setMessage(`${tenant.name} was deleted. Its data has been retained.`);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Delete failed');
+    } finally {
+      setDeletingTenantId(null);
     }
   };
 
@@ -164,6 +189,7 @@ const PlatformTenants = () => {
                 <th>Plan</th>
                 <th>Users</th>
                 <th>Assign plan</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -229,6 +255,17 @@ const PlatformTenants = () => {
                         </option>
                       ))}
                     </select>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-outline-danger btn-sm"
+                      aria-label={`Delete ${t.name}`}
+                      disabled={Number(t.id) === 0 || deletingTenantId === String(t.id)}
+                      onClick={() => deleteTenant(t)}
+                    >
+                      {deletingTenantId === String(t.id) ? 'Deleting...' : 'Delete'}
+                    </button>
                   </td>
                 </tr>
               ))}
