@@ -5256,7 +5256,9 @@ body {
 }
 
 .bkcal-chip {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
   width: 100%;
   padding: 0.12rem 0.35rem;
   font-size: 0.75rem;
@@ -5264,6 +5266,18 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.bkcal-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bkcal-status-badge {
+  flex: 0 0 auto;
+  font-size: 0.58rem;
+  line-height: 1.2;
 }
 
 .bkcal-chip:hover,
@@ -5436,6 +5450,13 @@ body {
   font-weight: 600;
 }
 
+.bkcal-event-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
 .bkcal-event-meta {
   color: var(--dreams-text-muted);
 }
@@ -5462,14 +5483,82 @@ body {
 }
 
 .bkcal-detail {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.75rem;
-  align-items: center;
+  align-items: start;
   padding: 0.85rem 1rem;
   border-bottom: 1px solid var(--dreams-border);
   background: var(--dreams-surface-2);
+}
+
+.bkcal-detail-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.45rem;
+}
+
+.bkcal-detail-heading,
+.bkcal-detail-meta,
+.bkcal-detail-contact,
+.bkcal-detail-payments,
+.bkcal-detail-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.bkcal-detail-heading strong {
+  font-size: 1rem;
+}
+
+.bkcal-detail-time {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.bkcal-detail-contact {
+  gap: 0.9rem;
+}
+
+.bkcal-detail-payments .badge,
+.bkcal-detail-meta .badge {
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.bkcal-detail-answers {
+  align-items: stretch;
+}
+
+.bkcal-detail-answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--dreams-border);
+  border-radius: 0.4rem;
+  background: var(--dreams-surface);
+  font-size: 0.8rem;
+}
+
+.bkcal-detail-answer span,
+.bkcal-detail-notes span {
+  color: var(--dreams-text-muted);
+}
+
+.bkcal-detail-notes {
+  font-size: 0.85rem;
+}
+
+.bkcal-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  align-self: center;
 }
 
 .bkcal-detail.is-selected {
@@ -5508,6 +5597,14 @@ body {
 }
 
 @media (max-width: 720px) {
+  .bkcal-detail {
+    grid-template-columns: 1fr;
+  }
+
+  .bkcal-detail-actions {
+    justify-content: flex-start;
+  }
+
   .bkcal-toolbar {
     grid-template-columns: 1fr;
   }
