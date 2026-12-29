@@ -163,7 +163,7 @@ function SellItems() {
   const [returnQtys, setReturnQtys] = useState({});
   const [returnReason, setReturnReason] = useState('');
   const [returnType, setReturnType] = useState('cash');
-  const [returnManagerPin, setReturnManagerPin] = useState('');
+  const [returnPin, setReturnPin] = useState('');
   const [returnReceiptId, setReturnReceiptId] = useState('');
   const [returnWarrantyMonths, setReturnWarrantyMonths] = useState('');
   const openedHoldRef = React.useRef(false);
@@ -1141,7 +1141,7 @@ function SellItems() {
       });
       setReturnQtys(nextQty);
       setReturnReason('');
-      setReturnManagerPin('');
+      setReturnPin('');
       setReturnReceiptId('');
       setReturnWarrantyMonths('');
     } catch (err) {
@@ -1221,7 +1221,7 @@ function SellItems() {
     cashRefundApprovalThreshold: settings?.cashRefundApprovalThreshold,
     saleDate: returnOrder?.sale_date,
     reason: returnReason,
-    managerPin: returnManagerPin,
+    userPin: returnPin,
     salesReceiptId: returnReceiptId,
     warrantyMonths: returnWarrantyMonths,
     orderNumber: returnOrder?.order_number,
@@ -1232,7 +1232,7 @@ function SellItems() {
     settings,
     returnOrder,
     returnReason,
-    returnManagerPin,
+    returnPin,
     returnReceiptId,
     returnWarrantyMonths,
   ]);
@@ -1257,7 +1257,7 @@ function SellItems() {
       returnGate.needsWarranty
         ? t('returnWarrantyConfirm', { months: returnWarrantyMonths, receipt: returnReceiptId.trim() })
         : '',
-      returnGate.needsManager ? t('returnManagerConfirm') : '',
+      returnGate.needsPin ? t('returnPinConfirm') : '',
     ].filter(Boolean).join(' ');
     const ok = await confirm({
       title: t('Confirm return'),
@@ -1279,7 +1279,7 @@ function SellItems() {
           saleId: line.id,
           quantity: line.returnQty,
         })),
-        ...(returnGate.needsManager ? { managerPin: returnManagerPin.trim() } : {}),
+        ...(returnGate.needsPin ? { userPin: returnPin.trim() } : {}),
         ...(returnGate.needsWarranty
           ? { salesReceiptId: returnReceiptId.trim(), warrantyMonths: Number(returnWarrantyMonths) }
           : {}),
@@ -1307,7 +1307,7 @@ function SellItems() {
     } catch (err) {
       setError(err.response?.data?.error || t('Failed to process return'));
     } finally {
-      setReturnManagerPin('');
+      setReturnPin('');
       setProcessing(false);
     }
   };
@@ -2264,18 +2264,18 @@ function SellItems() {
                   />
                 </>
               )}
-              {returnGate.needsManager && (
+              {returnGate.needsPin && (
                 <>
-                  <label className="form-label mt-3" htmlFor="return-manager-pin">{t('managerPin')}</label>
+                  <label className="form-label mt-3" htmlFor="return-pin">{t('userPin')}</label>
                   <input
-                    id="return-manager-pin"
+                    id="return-pin"
                     className="form-control"
                     type="password"
                     inputMode="numeric"
                     autoComplete="off"
                     maxLength={8}
-                    value={returnManagerPin}
-                    onChange={(e) => setReturnManagerPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                    value={returnPin}
+                    onChange={(e) => setReturnPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
                   />
                 </>
               )}
