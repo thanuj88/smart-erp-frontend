@@ -83,6 +83,20 @@ function FloorBoard() {
   const [printJob, setPrintJob] = useState(null);
   const [receiptJob, setReceiptJob] = useState(null);
 
+  const changeAddOnQuantity = (bookingId, itemId, quantity) => {
+    setCarts((prev) => {
+      const nextCart = { ...(prev[bookingId] || {}) };
+      if (quantity <= 0) delete nextCart[String(itemId)];
+      else nextCart[String(itemId)] = quantity;
+      return { ...prev, [bookingId]: nextCart };
+    });
+  };
+
+  const openAddOns = (booking) => {
+    setCarts((prev) => ({ ...prev, [booking.id]: cartFromAddOns(booking.add_ons) }));
+    setAddOnsFor(booking);
+  };
+
   const printCheckin = (booking) => {
     const job = checkinPrintJob(booking, {
       store: storeName,
@@ -311,8 +325,8 @@ function FloorBoard() {
                       +{minutes} {t('minutesShort')}
                     </button>
                     {sellStock && (
-                      <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setAddOnsFor(booking)}>
-                        {t('addOns')}
+                      <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => openAddOns(booking)}>
+                        {(booking.add_ons || []).length > 0 ? t('editAddOns') : t('addOns')}
                       </button>
                     )}
                     <button type="button" className="btn btn-success btn-sm" disabled={busyId === booking.id} onClick={() => openCheckout(booking)}>
@@ -403,10 +417,50 @@ function FloorBoard() {
           <div className="modal-dialog">
             <div className="modal-content">
               <div className="modal-header">
-                <h5 className="modal-title">{t('addOns')}</h5>
+                <h5 className="modal-title">{(addOnsFor.add_ons || []).length > 0 ? t('editAddOns') : t('addOns')}</h5>
                 <button type="button" className="btn-close" onClick={() => setAddOnsFor(null)} aria-label="Close" />
               </div>
-              <div className="modal-body d-flex flex-wrap gap-2">
+              <div className="modal-body">
+                {Object.entries(carts[addOnsFor.id] || {})
+                  .filter(([, quantity]) => Number(quantity) > 0)
+                  .map(([itemId, quantity]) => {
+                    const item = items.find((row) => String(row.id) === String(itemId));
+                    const saved = (addOnsFor.add_ons || []).find((line) => String(line.item_id) === String(itemId));
+                    const name = item?.name || saved?.name || itemId;
+                    const count = Number(quantity) || 0;
+                    return (
+                      <div key={itemId} className="d-flex align-items-center gap-2 border rounded p-2 mb-2">
+                        <span className="me-auto">{name}</span>
+                        <button
+                          type="button"
+                          className="btn btn-outline-secondary btn-sm"
+                          disabled={count <= 1}
+                          aria-label={`${t('editAddOns')}: ${name} -`}
+                          onClick={() => changeAddOnQuantity(addOnsFor.id, itemId, count - 1)}
+                        >
+                          <i className="bi bi-dash" aria-hidden="true" />
+                        </button>
+                        <span className="text-nowrap">{count}</span>
+                        <button
+                          type="button"
+                          className="btn btn-outline-secondary btn-sm"
+                          aria-label={`${t('editAddOns')}: ${name} +`}
+                          onClick={() => changeAddOnQuantity(addOnsFor.id, itemId, count + 1)}
+                        >
+                          <i className="bi bi-plus" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline-danger btn-sm"
+                          aria-label={`${t('remove')} ${name}`}
+                          title={t('remove')}
+                          onClick={() => changeAddOnQuantity(addOnsFor.id, itemId, 0)}
+                        >
+                          <i className="bi bi-trash" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 {items.length === 0 && <p className="text-muted mb-0">{t('sidePosNeedsStock')}</p>}
                 {items.slice(0, 24).map((item) => {
                   const count = carts[addOnsFor.id]?.[item.id] || 0;
@@ -414,11 +468,8 @@ function FloorBoard() {
                     <button
                       type="button"
                       key={item.id}
-                      className={`btn btn-sm ${count ? 'btn-primary' : 'btn-outline-secondary'}`}
-                      onClick={() => setCarts((prev) => ({
-                        ...prev,
-                        [addOnsFor.id]: { ...(prev[addOnsFor.id] || {}), [item.id]: count + 1 },
-                      }))}
+                      className={`btn btn-sm me-2 mb-2 ${count ? 'btn-primary' : 'btn-outline-secondary'}`}
+                      onClick={() => changeAddOnQuantity(addOnsFor.id, item.id, Number(count) + 1)}
                     >
                       {item.name}{count ? ` × ${count}` : ''}
                     </button>
@@ -426,6 +477,9 @@ function FloorBoard() {
                 })}
               </div>
               <div className="modal-footer">
+                <button type="button" className="btn btn-outline-secondary" onClick={() => setAddOnsFor(null)}>
+                  {t('cancel')}
+                </button>
                 <button
                   type="button"
                   className="btn btn-primary"
