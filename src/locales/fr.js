@@ -399,6 +399,7 @@ const fr = {
   noCustomersFound: 'Aucun client',
   addFirstCustomer: 'Ajoutez ici votre premier client. Les échéanciers vendus au même numéro de téléphone sont liés automatiquement.',
   tryAdjustCustomerSearch: 'Essayez un autre nom, téléphone ou numéro de pièce.',
+  birthdays: 'Anniversaires',
   idCard: 'Pièce d’identité',
   openPlans: 'Plans ouverts',
   customerPlans: 'Plans de paiement',

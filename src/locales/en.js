@@ -712,6 +712,7 @@ const en = {
   addFirstCustomer: 'Add your first customer here. Installment plans sold to the same phone number are linked automatically.',
   addFirstCustomerPlain: 'Add your first customer here.',
   tryAdjustCustomerSearch: 'Try a different name, phone, or ID card.',
+  birthdays: 'Birthdays',
   idCard: 'ID card',
   openPlans: 'Open plans',
   customerPlans: 'Installment plans',

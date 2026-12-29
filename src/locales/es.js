@@ -399,6 +399,7 @@ const es = {
   noCustomersFound: 'No hay clientes',
   addFirstCustomer: 'Añade aquí tu primer cliente. Los planes a plazos vendidos al mismo número de teléfono se vinculan automáticamente.',
   tryAdjustCustomerSearch: 'Prueba con otro nombre, teléfono o documento.',
+  birthdays: 'Cumpleaños',
   idCard: 'Documento',
   openPlans: 'Planes abiertos',
   customerPlans: 'Planes a plazos',

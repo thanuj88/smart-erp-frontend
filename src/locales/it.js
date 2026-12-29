@@ -399,6 +399,7 @@ const it = {
   noCustomersFound: 'Nessun cliente',
   addFirstCustomer: 'Aggiungi qui il tuo primo cliente. I piani rateali venduti allo stesso numero di telefono vengono collegati automaticamente.',
   tryAdjustCustomerSearch: 'Prova un altro nome, telefono o documento.',
+  birthdays: 'Compleanni',
   idCard: 'Documento',
   openPlans: 'Piani aperti',
   customerPlans: 'Piani rateali',

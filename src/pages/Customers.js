@@ -238,7 +238,7 @@ const Customers = () => {
                     {installmentsOn && <th className="border-0 order-id-toggle" aria-label={t('expand')}></th>}
                     <th className="border-0 fw-semibold">{t('name')}</th>
                     <th className="border-0 fw-semibold">{t('phone')}</th>
-                    <th className="border-0 fw-semibold">{t('idCard')}</th>
+                    <th className="border-0 fw-semibold">{t('birthdays')}</th>
                     <th className="border-0 fw-semibold">{t('email')}</th>
                     {installmentsOn && <th className="border-0 fw-semibold">{t('openPlans')}</th>}
                     {canManage && <th className="border-0 fw-semibold">{t('actions')}</th>}
@@ -263,7 +263,17 @@ const Customers = () => {
                           )}
                           <td className="fw-semibold">{customer.name || '-'}</td>
                           <td className="text-muted">{customer.phone || '-'}</td>
-                          <td className="text-muted">{customer.id_card_no || '-'}</td>
+                          <td>
+                            {customer.birthdays?.length ? (
+                              <div className="d-flex flex-column gap-1">
+                                {customer.birthdays.map((birthday, index) => (
+                                  <span key={`${birthday.date}-${birthday.child_name || ''}-${index}`} className="small">
+                                    {birthday.child_name ? `${birthday.child_name}: ` : ''}{birthday.date}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : <span className="text-muted">-</span>}
+                          </td>
                           <td className="text-muted">{customer.email || '-'}</td>
                           {installmentsOn && (
                             <td>
@@ -303,7 +313,7 @@ const Customers = () => {
                         </tr>
                         {installmentsOn && isExpanded && (
                           <tr className="plan-installments-row">
-                            <td colSpan={canManage ? 7 : 6}>
+                            <td colSpan={4 + (installmentsOn ? 2 : 0) + (canManage ? 1 : 0)}>
                               <div className="plan-installments-wrap">
                                 <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                                   <strong className="small">{t('customerPlans')}</strong>
