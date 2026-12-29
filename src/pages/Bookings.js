@@ -117,6 +117,8 @@ function Bookings() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [selected, setSelected] = useState(null);
+  const [selectedReceiptNumbers, setSelectedReceiptNumbers] = useState([]);
+  const [receiptRefresh, setReceiptRefresh] = useState(0);
   const [showModal, setShowModal] = useState(false);
   const [editingBooking, setEditingBooking] = useState(null);
   const [form, setForm] = useState(null);
@@ -174,6 +176,25 @@ function Bookings() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!selected?.id) {
+      setSelectedReceiptNumbers([]);
+      return undefined;
+    }
+    let cancel = false;
+    setSelectedReceiptNumbers([]);
+    bookingService.get(selected.id)
+      .then((booking) => {
+        if (!cancel) setSelectedReceiptNumbers(booking.receipt_numbers || []);
+      })
+      .catch((err) => {
+        if (!cancel) setError(err.response?.data?.error || t('bookingsLoadFailed'));
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [selected?.id, receiptRefresh, t]);
 
   useEffect(() => {
     if (!showModal || !form?.date) return undefined;
@@ -397,6 +418,9 @@ function Bookings() {
             idempotency_key: form.advance_payment_key,
           });
           saved = payment.booking;
+          if (String(selected?.id) === String(saved.id)) {
+            setReceiptRefresh((refresh) => refresh + 1);
+          }
           setEditingBooking(saved);
           setForm((previous) => ({
             ...previous,
@@ -491,6 +515,7 @@ function Bookings() {
         if (!ok) return;
         const result = await bookingService.payBalance(booking.id, { payment_method: 'cash' });
         setSelected(result.booking);
+        setReceiptRefresh((refresh) => refresh + 1);
         setSuccess(t('bookingBalancePaid'));
         setReceiptJob(createBookingReceipt(result.booking, result.payment_receipt));
         await load();
@@ -595,6 +620,16 @@ function Bookings() {
                   <span className={`badge rounded-pill ${selectedBalance > 0 ? 'text-bg-warning' : 'text-bg-success'}`}>
                     {t('bookingBalance')}: {formatMoney(selectedBalance)}
                   </span>
+                </div>
+              )}
+              {selectedReceiptNumbers.length > 0 && (
+                <div className="bkcal-detail-payments">
+                  <span className="small text-muted">{t('bookingReceiptNumbers')}:</span>
+                  {selectedReceiptNumbers.map((receiptNumber) => (
+                    <span key={receiptNumber} className="badge bg-light text-dark border">
+                      {receiptNumber}
+                    </span>
+                  ))}
                 </div>
               )}
               {(selected.answers || []).length > 0 && (

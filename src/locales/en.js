@@ -104,6 +104,7 @@ const en = {
   editBooking: 'Edit booking',
   addAdvancePayment: 'Add advance payment ({{symbol}})',
   bookingBalance: 'Remaining balance',
+  bookingReceiptNumbers: 'Receipt numbers',
   payBookingBalance: 'Pay remaining balance',
   payBookingBalanceConfirm: 'Collect the remaining {{amount}} for this booking?',
   bookingBalancePaid: 'Booking balance paid.',
