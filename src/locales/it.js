@@ -74,6 +74,7 @@ const it = {
   cancel: 'Annulla',
   delete: 'Elimina',
   edit: 'Modifica',
+  editAddOns: 'Modifica extra',
   add: 'Aggiungi',
   search: 'Cerca',
   filter: 'Filtra',

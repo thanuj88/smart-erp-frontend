@@ -74,6 +74,7 @@ const si = {
   cancel: 'අවලංගු කරන්න',
   delete: 'මකන්න',
   edit: 'සංස්කරණය',
+  editAddOns: 'ඇඩෝන සංස්කරණය',
   add: 'එකතු කරන්න',
   search: 'සොයන්න',
   filter: 'පෙරහන',

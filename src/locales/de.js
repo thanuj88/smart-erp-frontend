@@ -74,6 +74,7 @@ const de = {
   cancel: 'Abbrechen',
   delete: 'Löschen',
   edit: 'Bearbeiten',
+  editAddOns: 'Add-ons bearbeiten',
   add: 'Hinzufügen',
   search: 'Suchen',
   filter: 'Filtern',

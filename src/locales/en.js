@@ -30,6 +30,7 @@ const en = {
   sidePosNeedsStock: 'Side items such as water and snacks are sold here. Ask a shop admin to turn on stock, then add the items.',
   quickSale: 'Quick sale',
   addOns: 'Add-ons',
+  editAddOns: 'Edit add-ons',
   childrenInside: '{{count}} of {{capacity}} {{people}} inside',
   bookedAhead: '{{count}} {{people}} booked ahead',
   placesHeld: '{{count}} of {{capacity}} {{people}} held',

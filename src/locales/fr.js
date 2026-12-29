@@ -74,6 +74,7 @@ const fr = {
   cancel: 'Annuler',
   delete: 'Supprimer',
   edit: 'Modifier',
+  editAddOns: 'Modifier les suppléments',
   add: 'Ajouter',
   search: 'Rechercher',
   filter: 'Filtrer',
