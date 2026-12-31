@@ -4944,7 +4944,8 @@ body {
 
 .session-bill-product.is-added {
   border-color: #1f8f6a;
-  background: #e7f8ee;
+  background: var(--dreams-teal-soft);
+  color: var(--dreams-text);
 }
 
 .checkin-print-root {

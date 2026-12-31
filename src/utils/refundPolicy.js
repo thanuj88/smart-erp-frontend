@@ -16,7 +16,7 @@ export const WINDOW_OFF = 'Refunds at or below €50 are turned off for this sho
 export const WARRANTY_REQUIRED = 'Choose a 12 or 24 month warranty for a return above €50';
 export const RECEIPT_REQUIRED = 'Enter the sales receipt ID for a return above €50';
 export const RECEIPT_MISMATCH = 'Sales receipt ID does not match this order';
-export const PIN_REQUIRED = 'A manager PIN is required for this refund';
+export const PIN_REQUIRED = 'Your PIN is required for this return';
 
 function eurCents(amount, currencyCode) {
   const code = String(currencyCode || 'USD').toUpperCase();
@@ -58,50 +58,50 @@ function addMonths(date, months) {
   return next;
 }
 
-function blocked(message, needsManager, needsWarranty) {
-  return { ok: false, message, needsManager, needsWarranty };
+function blocked(message, needsPin, needsWarranty) {
+  return { ok: false, message, needsPin, needsWarranty };
 }
 
 export function assessReturnForm(input) {
   const refundValue = Math.round((Number(input.refundValue) || 0) * 100) / 100;
   if (!(refundValue > 0)) {
-    return { ok: false, message: null, needsManager: false, needsWarranty: false };
+    return { ok: false, message: null, needsPin: false, needsWarranty: false };
   }
 
   const needsWarranty = aboveWarrantyThreshold(refundValue, input.currencyCode);
   const threshold = normalizeThreshold(input.cashRefundApprovalThreshold);
   const type = input.returnType === 'defect' || input.returnType === 'warranty' ? input.returnType : 'cash';
-  const needsManager = needsWarranty || (type === 'cash' && refundValue > threshold);
+  const needsPin = needsWarranty || (type === 'cash' && refundValue > threshold);
   const reason = String(input.reason ?? '').trim();
-  if (!reason) return blocked(REASON_REQUIRED, needsManager, needsWarranty);
-  if (reason.length > 200) return blocked(REASON_TOO_LONG, needsManager, needsWarranty);
+  if (!reason) return blocked(REASON_REQUIRED, needsPin, needsWarranty);
+  if (reason.length > 200) return blocked(REASON_TOO_LONG, needsPin, needsWarranty);
 
   const soldAt = saleTime(input.saleDate);
-  if (!soldAt) return blocked(NO_SALE_DATE, needsManager, needsWarranty);
+  if (!soldAt) return blocked(NO_SALE_DATE, needsPin, needsWarranty);
 
   const now = input.now ?? new Date();
   if (needsWarranty) {
     const months = Number(input.warrantyMonths);
     const chosen = months === 12 || months === 24 ? months : null;
-    if (!chosen) return blocked(WARRANTY_REQUIRED, needsManager, needsWarranty);
+    if (!chosen) return blocked(WARRANTY_REQUIRED, needsPin, needsWarranty);
     if (now.getTime() > addMonths(soldAt, chosen).getTime()) {
-      return blocked(`This sale is outside the ${chosen}-month warranty`, needsManager, needsWarranty);
+      return blocked(`This sale is outside the ${chosen}-month warranty`, needsPin, needsWarranty);
     }
     const given = normalizeOrderNumber(input.salesReceiptId);
     const expected = normalizeOrderNumber(input.orderNumber);
-    if (!given) return blocked(RECEIPT_REQUIRED, needsManager, needsWarranty);
-    if (!expected || given !== expected) return blocked(RECEIPT_MISMATCH, needsManager, needsWarranty);
+    if (!given) return blocked(RECEIPT_REQUIRED, needsPin, needsWarranty);
+    if (!expected || given !== expected) return blocked(RECEIPT_MISMATCH, needsPin, needsWarranty);
   } else {
     const days = normalizeWindow(input.refundWindowDays);
     const inside = days > 0 && now.getTime() - soldAt.getTime() <= days * MS_DAY;
     if (!inside) {
       const message = days > 0 ? `This sale is outside the ${days}-day refund window` : WINDOW_OFF;
-      return blocked(message, needsManager, needsWarranty);
+      return blocked(message, needsPin, needsWarranty);
     }
   }
 
-  if (needsManager && !/^\d{6,8}$/.test(String(input.managerPin ?? '').trim())) {
-    return blocked(PIN_REQUIRED, needsManager, needsWarranty);
+  if (needsPin && !/^\d{6,8}$/.test(String(input.userPin ?? '').trim())) {
+    return blocked(PIN_REQUIRED, needsPin, needsWarranty);
   }
-  return { ok: true, message: null, needsManager, needsWarranty };
+  return { ok: true, message: null, needsPin, needsWarranty };
 }
