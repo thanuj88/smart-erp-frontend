@@ -3,29 +3,32 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { customerService, PERMISSIONS } from '../services';
 import { useAuth } from '../contexts/AuthContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { useCurrency } from '../contexts/TenantSettingsContext';
 import PageHeader from '../components/PageHeader';
 import AdminAlerts from '../components/AdminAlerts';
 import AdminLoading from '../components/AdminLoading';
 import PaginationBar from '../components/PaginationBar';
+import ExportButton from '../components/ExportButton';
 import { usePagination } from '../hooks/usePagination';
 import { formatOrderId } from '../utils/orderId';
-import { resolveProductImageUrl } from '../utils/productImage';
 import { sanitizeLocalPhoneInput, phoneValidationMessage } from '../utils/phone';
 
 const EMPTY_FORM = {
   name: '',
   phone: '',
-  idCardNo: '',
   email: '',
   address: '',
 };
+
+const CUSTOMER_PAGE_SIZE = 20;
 
 const OPEN_STATUSES = new Set(['active', 'adjusted']);
 
 const Customers = () => {
   const { t } = useTranslation();
   const { hasPermission, hasModule } = useAuth();
+  const { confirm } = useConfirm();
   const installmentsOn = hasModule('installments');
   const { formatMoney, settings } = useCurrency();
   const countryCode = settings?.countryCode;
@@ -66,6 +69,7 @@ const Customers = () => {
   }, [searchQuery, loadCustomers]);
 
   const { page, setPage, pageItems, total, totalPages, pageSize } = usePagination(customers, {
+    pageSize: CUSTOMER_PAGE_SIZE,
     resetKey: searchQuery,
   });
 
@@ -81,7 +85,6 @@ const Customers = () => {
     setFormData({
       name: customer.name || '',
       phone: customer.phone || '',
-      idCardNo: customer.id_card_no || '',
       email: customer.email || '',
       address: customer.address || '',
     });
@@ -107,12 +110,18 @@ const Customers = () => {
       setSaving(false);
       return;
     }
+    const payload = {
+      name: formData.name,
+      phone: formData.phone,
+      email: formData.email,
+      address: formData.address,
+    };
     try {
       if (editing) {
-        await customerService.update(editing.id, formData);
+        await customerService.update(editing.id, payload);
         setSuccess(t('customerUpdated'));
       } else {
-        await customerService.create(formData);
+        await customerService.create(payload);
         setSuccess(t('customerCreated'));
       }
       setShowModal(false);
@@ -126,6 +135,29 @@ const Customers = () => {
       setError(err.response?.data?.error || t('failedToSaveCustomer'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async (customer) => {
+    const ok = await confirm({
+      title: t('deleteCustomer'),
+      message: t('deleteCustomerConfirm'),
+      confirmLabel: t('delete'),
+      cancelLabel: t('cancel'),
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await customerService.delete(customer.id);
+      setSuccess(t('customerDeleted'));
+      if (String(expandedId) === String(customer.id)) {
+        setExpandedId(null);
+        setProfile(null);
+      }
+      await loadCustomers(searchQuery);
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.response?.data?.error || t('failedToDeleteCustomer'));
     }
   };
 
@@ -158,12 +190,15 @@ const Customers = () => {
         title={t('customerManagement')}
         subtitle={t(installmentsOn ? 'customersSubtitle' : 'customersSubtitlePlain')}
         actions={
-          canManage ? (
-            <button type="button" onClick={openAddModal} className="btn btn-primary">
-              <i className="bi bi-plus-circle me-2"></i>
-              {t('addCustomer')}
-            </button>
-          ) : null
+          <>
+            <ExportButton type="customers" dates="optional" />
+            {canManage ? (
+              <button type="button" onClick={openAddModal} className="btn btn-primary">
+                <i className="bi bi-plus-circle me-2"></i>
+                {t('addCustomer')}
+              </button>
+            ) : null}
+          </>
         }
       />
 
@@ -203,7 +238,7 @@ const Customers = () => {
                     {installmentsOn && <th className="border-0 order-id-toggle" aria-label={t('expand')}></th>}
                     <th className="border-0 fw-semibold">{t('name')}</th>
                     <th className="border-0 fw-semibold">{t('phone')}</th>
-                    <th className="border-0 fw-semibold">{t('idCard')}</th>
+                    <th className="border-0 fw-semibold">{t('birthdays')}</th>
                     <th className="border-0 fw-semibold">{t('email')}</th>
                     {installmentsOn && <th className="border-0 fw-semibold">{t('openPlans')}</th>}
                     {canManage && <th className="border-0 fw-semibold">{t('actions')}</th>}
@@ -228,7 +263,17 @@ const Customers = () => {
                           )}
                           <td className="fw-semibold">{customer.name || '-'}</td>
                           <td className="text-muted">{customer.phone || '-'}</td>
-                          <td className="text-muted">{customer.id_card_no || '-'}</td>
+                          <td>
+                            {customer.birthdays?.length ? (
+                              <div className="d-flex flex-column gap-1">
+                                {customer.birthdays.map((birthday, index) => (
+                                  <span key={`${birthday.date}-${birthday.child_name || ''}-${index}`} className="small">
+                                    {birthday.child_name ? `${birthday.child_name}: ` : ''}{birthday.date}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : <span className="text-muted">-</span>}
+                          </td>
                           <td className="text-muted">{customer.email || '-'}</td>
                           {installmentsOn && (
                             <td>
@@ -239,23 +284,36 @@ const Customers = () => {
                           )}
                           {canManage && (
                             <td>
-                              <button
-                                type="button"
-                                className="btn btn-outline-primary btn-sm"
-                                title={t('editCustomer')}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEditModal(customer);
-                                }}
-                              >
-                                <i className="bi bi-pencil"></i>
-                              </button>
+                              <div className="btn-group">
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-primary btn-sm"
+                                  title={t('editCustomer')}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditModal(customer);
+                                  }}
+                                >
+                                  <i className="bi bi-pencil"></i>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-danger btn-sm"
+                                  title={t('deleteCustomer')}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDelete(customer);
+                                  }}
+                                >
+                                  <i className="bi bi-trash"></i>
+                                </button>
+                              </div>
                             </td>
                           )}
                         </tr>
                         {installmentsOn && isExpanded && (
                           <tr className="plan-installments-row">
-                            <td colSpan={canManage ? 7 : 6}>
+                            <td colSpan={4 + (installmentsOn ? 2 : 0) + (canManage ? 1 : 0)}>
                               <div className="plan-installments-wrap">
                                 <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                                   <strong className="small">{t('customerPlans')}</strong>
@@ -346,18 +404,8 @@ const Customers = () => {
                       {error}
                     </div>
                   )}
-                  {resolveProductImageUrl(editing?.id_image_path) ? (
-                    <div className="mb-3">
-                      <div className="form-label fw-semibold">{t('idCard')}</div>
-                      <img
-                        src={resolveProductImageUrl(editing.id_image_path)}
-                        alt=""
-                        style={{ maxHeight: 96, borderRadius: 6 }}
-                      />
-                    </div>
-                  ) : null}
                   <div className="row g-3">
-                    <div className="col-sm-6">
+                    <div className="col-12">
                       <label className="form-label fw-semibold" htmlFor="customer-name">
                         {t('name')}
                       </label>
@@ -367,6 +415,7 @@ const Customers = () => {
                         className="form-control form-control-sm"
                         value={formData.name}
                         onChange={handleInputChange}
+                        autoFocus
                       />
                     </div>
                     <div className="col-sm-6">
@@ -382,20 +431,7 @@ const Customers = () => {
                         value={formData.phone}
                         onChange={handleInputChange}
                         required
-                        autoFocus
                         placeholder={t('phoneLocalPlaceholder')}
-                      />
-                    </div>
-                    <div className="col-sm-6">
-                      <label className="form-label fw-semibold" htmlFor="customer-id-card">
-                        {t('idCard')}
-                      </label>
-                      <input
-                        id="customer-id-card"
-                        name="idCardNo"
-                        className="form-control form-control-sm"
-                        value={formData.idCardNo}
-                        onChange={handleInputChange}
                       />
                     </div>
                     <div className="col-sm-6">

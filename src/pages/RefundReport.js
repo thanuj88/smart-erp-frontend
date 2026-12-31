@@ -4,6 +4,7 @@ import { useCurrency } from '../contexts/TenantSettingsContext';
 import DateRangePicker from '../components/DateRangePicker';
 import { formatOrderId } from '../utils/orderId';
 import { useTranslation } from 'react-i18next';
+import ExportButton from '../components/ExportButton';
 
 const TYPE_LABEL = {
   cash: 'Cash refund',
@@ -128,9 +129,12 @@ const RefundReport = () => {
   return (
     <div className="container-fluid matte-page admin-page report-page table-page">
       <div className="row mb-3">
-        <div className="col-12">
-          <h1 className="h3 mb-1">{t('refundsReport')}</h1>
-          <p className="text-muted small mb-0">{t('refundsReportSubtitle')}</p>
+        <div className="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <div>
+            <h1 className="h3 mb-1">{t('refundsReport')}</h1>
+            <p className="text-muted small mb-0">{t('refundsReportSubtitle')}</p>
+          </div>
+          <ExportButton type="refunds" from={filterStartDate} to={filterEndDate} />
         </div>
       </div>
 

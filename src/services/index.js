@@ -47,9 +47,6 @@ export const authService = {
 
   logout: async () => {
     const refreshToken = localStorage.getItem('refreshToken');
-    localStorage.removeItem('token');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
     if (refreshToken) {
       try {
         await api.post('/auth/logout', { refreshToken });
@@ -57,6 +54,9 @@ export const authService = {
         /* session cleared locally regardless */
       }
     }
+    localStorage.removeItem('token');
+    localStorage.removeItem('refreshToken');
+    localStorage.removeItem('user');
   },
 
   getCurrentUser: () => {
@@ -104,6 +104,10 @@ export const settingsService = {
     const response = await api.put('/settings/modules', { enabledModules });
     return response.data;
   },
+  resetBusinessData: async () => {
+    const response = await api.post('/settings/reset-business-data', { confirmation: 'RESET' });
+    return response.data;
+  },
 };
 
 export const platformService = {
@@ -111,12 +115,20 @@ export const platformService = {
     const response = await api.get('/platform/reports');
     return response.data;
   },
-  listTenants: async () => {
-    const response = await api.get('/platform/tenants');
+  listTenants: async (includeDeleted = false) => {
+    const response = await api.get('/platform/tenants', { params: { includeDeleted } });
     return response.data;
   },
   createTenant: async (payload) => {
     const response = await api.post('/platform/tenants', payload);
+    return response.data;
+  },
+  deleteTenant: async (tenantId) => {
+    const response = await api.delete(`/platform/tenants/${tenantId}`);
+    return response.data;
+  },
+  updateTenantStatus: async (tenantId, status) => {
+    const response = await api.patch(`/platform/tenants/${tenantId}/status`, { status });
     return response.data;
   },
   assignTenantPlan: async (tenantId, planCode) => {
@@ -130,6 +142,10 @@ export const platformService = {
   listPlans: async () => {
     const response = await api.get('/platform/plans');
     return response.data;
+  },
+  listFeatures: async () => {
+    const response = await api.get('/platform/features');
+    return response.data.features || [];
   },
   createPlan: async (payload) => {
     const response = await api.post('/platform/plans', payload);
@@ -468,6 +484,11 @@ export const customerService = {
     const response = await api.put(`/customers/${id}`, payload);
     return response.data;
   },
+
+  delete: async (id) => {
+    const response = await api.delete(`/customers/${id}`);
+    return response.data;
+  },
 };
 
 export const installmentPlanService = {
@@ -549,6 +570,31 @@ export const expenseService = {
   createCategory: async (payload) => (await api.post('/expenses/categories', payload)).data,
 };
 
+export const exportService = {
+  /** CSV file for one dataset. `from` / `to` are days in this browser's time zone. */
+  download: async (type, { from, to } = {}) => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    try {
+      const response = await api.get(`/exports/${type}`, {
+        params: { from: from || undefined, to: to || undefined, tz },
+        responseType: 'blob',
+      });
+      return response.data;
+    } catch (error) {
+      // With responseType 'blob' the JSON error body arrives as a blob too.
+      const body = error.response?.data;
+      if (body instanceof Blob) {
+        try {
+          error.response.data = JSON.parse(await body.text());
+        } catch {
+          error.response.data = null;
+        }
+      }
+      throw error;
+    }
+  },
+};
+
 export const bookingService = {
   list: async (date) => {
     const params = {};
@@ -561,6 +607,9 @@ export const bookingService = {
   },
   create: async (payload) => (await api.post('/bookings', payload)).data,
   get: async (id) => (await api.get(`/bookings/${id}`)).data,
+  update: async (id, payload) => (await api.put(`/bookings/${id}`, payload)).data,
+  payBalance: async (id, payload = {}) => (await api.post(`/bookings/${id}/pay-balance`, payload)).data,
+  payAdvance: async (id, payload) => (await api.post(`/bookings/${id}/pay-advance`, payload)).data,
   checkIn: async (id, startsAt) => (await api.post(`/bookings/${id}/check-in`, { starts_at: startsAt })).data,
   saveAddOns: async (id, payload) => (await api.post(`/bookings/${id}/add-ons`, payload)).data,
   extend: async (id) => (await api.post(`/bookings/${id}/extend`)).data,

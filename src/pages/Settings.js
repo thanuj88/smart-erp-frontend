@@ -7,6 +7,7 @@ import ReceiptLogoCropper from '../components/ReceiptLogoCropper';
 import { settingsService } from '../services';
 import { useAuth } from '../contexts/AuthContext';
 import { useTenantSettings } from '../contexts/TenantSettingsContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { CURRENCY_OPTIONS } from '../utils/currency';
 import { COUNTRIES, DEFAULT_COUNTRY_CODE } from '../utils/phone';
 import { DEFAULT_RECEIPT, mergeReceipt, RECEIPT_PAPER_SIZES, getReceiptPaperSize } from '../utils/receipt';
@@ -24,8 +25,9 @@ const TABS = [
 
 const Settings = () => {
   const { t } = useTranslation();
-  const { refreshUser, hasModule, user } = useAuth();
+  const { refreshUser, hasModule, hasFeature, user } = useAuth();
   const { settings, reloadSettings, setSettings } = useTenantSettings();
+  const { confirm } = useConfirm();
   const logoInputRef = useRef(null);
   const [activeTab, setActiveTab] = useState('store');
   const [formData, setFormData] = useState({
@@ -33,6 +35,7 @@ const Settings = () => {
     currency: CURRENCY_OPTIONS[0].label,
     countryCode: DEFAULT_COUNTRY_CODE,
     taxRate: '0',
+    taxMode: 'none',
     lowStockThreshold: '15',
     discountLimits: emptyDiscountLimitForm(),
     refundWindowDays: '30',
@@ -47,6 +50,8 @@ const Settings = () => {
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [resetConfirmation, setResetConfirmation] = useState('');
+  const [resetting, setResetting] = useState(false);
 
   const selectedCurrency = useMemo(
     () => CURRENCY_OPTIONS.find((c) => c.label === formData.currency) || CURRENCY_OPTIONS[0],
@@ -62,6 +67,7 @@ const Settings = () => {
     businessName: formData.businessName,
     currency: selectedCurrency,
     taxRate: formData.taxRate,
+    taxMode: formData.taxMode,
     receipt: {
       ...formData.receipt,
       logo: removeReceiptLogo ? null : formData.receipt.logo,
@@ -75,6 +81,7 @@ const Settings = () => {
       currency: settings.currencyLabel || CURRENCY_OPTIONS[0].label,
       countryCode: settings.countryCode || DEFAULT_COUNTRY_CODE,
       taxRate: String(settings.taxRate ?? 0),
+      taxMode: settings.taxMode || 'none',
       lowStockThreshold: String(settings.lowStockThreshold ?? 15),
       discountLimits: {
         ...emptyDiscountLimitForm(),
@@ -174,6 +181,7 @@ const Settings = () => {
         currencySymbol: selectedCurrency.symbol,
         countryCode: formData.countryCode,
         taxRate: parseFloat(formData.taxRate) || 0,
+        taxMode: formData.taxMode || 'none',
         lowStockThreshold: parseInt(formData.lowStockThreshold, 10) || 0,
         discountLimits: Object.fromEntries(
           DISCOUNT_ROLE_FIELDS.map(([role]) => {
@@ -198,6 +206,32 @@ const Settings = () => {
       setError(err.response?.data?.error || 'Failed to save settings');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleResetBusinessData = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    const confirmed = await confirm({
+      title: t('resetBusinessDataConfirmTitle'),
+      message: t('resetBusinessDataConfirmMessage'),
+      confirmLabel: t('resetBusinessDataConfirmButton'),
+      cancelLabel: t('cancel'),
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+
+    setResetting(true);
+    try {
+      const result = await settingsService.resetBusinessData();
+      setResetConfirmation('');
+      setSuccess(t('resetBusinessDataSuccess', { count: result.deletedCount }));
+    } catch (err) {
+      setError(err.response?.data?.error || t('resetBusinessDataError'));
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -356,6 +390,22 @@ const Settings = () => {
                   </div>
                 </div>
                 <div className="col-md-6">
+                  <label htmlFor="settings-tax-mode" className="form-label fw-semibold">
+                    {t('taxMode')}
+                  </label>
+                  <select
+                    id="settings-tax-mode"
+                    name="taxMode"
+                    className="form-select"
+                    value={formData.taxMode}
+                    onChange={handleChange}
+                  >
+                    <option value="none">{t('taxModeNone')}</option>
+                    <option value="inclusive">{t('taxModeInclusive')}</option>
+                    <option value="exclusive">{t('taxModeExclusive')}</option>
+                  </select>
+                </div>
+                <div className="col-md-6">
                   <label htmlFor="settings-tax-rate" className="form-label fw-semibold">
                     {t('taxRatePercent')}
                   </label>
@@ -420,6 +470,8 @@ const Settings = () => {
                   />
                 </div>
                 <div className="col-md-4">
+                  {hasFeature('approvals') && (
+                  <>
                   <label htmlFor="cash-refund-threshold" className="form-label fw-semibold">
                     {t('cashRefundApproval')}
                   </label>
@@ -432,6 +484,8 @@ const Settings = () => {
                     value={formData.cashRefundApprovalThreshold}
                     onChange={(e) => setFormData((prev) => ({ ...prev, cashRefundApprovalThreshold: e.target.value }))}
                   />
+                  </>
+                  )}
                 </div>
               </div>
             )}
@@ -811,6 +865,39 @@ const Settings = () => {
           </div>
         </div>
       </form>
+      {['TENANT_ADMIN', 'admin'].includes(user?.role) && (
+        <section className="card border-danger mt-4" aria-labelledby="reset-business-data-title">
+          <div className="card-body">
+            <h2 id="reset-business-data-title" className="h5 text-danger">
+              {t('resetBusinessDataTitle')}
+            </h2>
+            <p className="mb-3">{t('resetBusinessDataDescription')}</p>
+            <form onSubmit={handleResetBusinessData}>
+              <label htmlFor="reset-business-data-confirmation" className="form-label fw-semibold">
+                {t('resetBusinessDataTypedLabel')}
+              </label>
+              <div className="d-flex flex-wrap gap-2">
+                <input
+                  id="reset-business-data-confirmation"
+                  className="form-control"
+                  style={{ maxWidth: '16rem' }}
+                  autoComplete="off"
+                  value={resetConfirmation}
+                  onChange={(event) => setResetConfirmation(event.target.value)}
+                  aria-label={t('resetBusinessDataTypedLabel')}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-danger"
+                  disabled={resetConfirmation !== 'RESET' || resetting}
+                >
+                  {resetting ? t('resetBusinessDataWorking') : t('resetBusinessDataButton')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+      )}
       {receiptFullscreen ? (
         <ReceiptPreviewFullscreen {...receiptPreviewProps} onClose={() => setReceiptFullscreen(false)} />
       ) : null}

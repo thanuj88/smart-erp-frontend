@@ -2275,9 +2275,10 @@ body {
 .report-page .sales-table col.col-qty { width: 4%; }
 .report-page .sales-table col.col-returned { width: 4.5%; }
 .report-page .sales-table col.col-flag { width: 10%; }
-.report-page .sales-table col.col-price { width: 13%; }
-.report-page .sales-table col.col-total { width: 13%; }
-.report-page .sales-table col.col-teller { width: 14.5%; }
+.report-page .sales-table col.col-price { width: 11%; }
+.report-page .sales-table col.col-total { width: 11%; }
+.report-page .sales-table col.col-tax { width: 9%; }
+.report-page .sales-table col.col-teller { width: 13.5%; }
 
 .report-page .sales-table thead th,
 .report-page .sales-table tbody td {
@@ -3514,6 +3515,95 @@ body {
 
   .auth-page--register .auth-copyright {
     display: none;
+  }
+}
+
+/* Booking adds the venue row. Keep Create account, Google sign-up and Sign In
+   on screen without a scrollbar. */
+@media (min-width: 992px) {
+  .auth-card--register:has(.auth-register-form.is-booking) {
+    padding-top: 0.7rem;
+    padding-bottom: 0.6rem;
+  }
+
+  .auth-card--register:has(.auth-register-form.is-booking) .auth-card-header {
+    margin-bottom: 0.15rem;
+  }
+
+  .auth-card--register:has(.auth-register-form.is-booking) .auth-register-intro {
+    margin-bottom: 0.3rem;
+  }
+
+  .auth-card--register:has(.auth-register-form.is-booking) .auth-register-subtitle {
+    display: none;
+  }
+
+  .auth-register-form.is-booking {
+    gap: 0.4rem;
+  }
+
+  .auth-register-form.is-booking .biz-card {
+    min-height: 3.1rem;
+    padding: 0.4rem 0.65rem;
+  }
+
+  .auth-register-form.is-booking .biz-booking-drawer {
+    padding: 0.4rem 0.55rem 0.45rem;
+  }
+
+  .auth-register-form.is-booking .biz-picker-grid.is-compact .biz-card {
+    min-height: 2.35rem;
+    padding: 0.3rem 0.5rem;
+  }
+
+  .auth-register-form.is-booking .biz-picker-grid.is-compact .biz-card-desc {
+    display: none;
+  }
+
+  .auth-register-form.is-booking .auth-register-field .form-label {
+    margin-bottom: 0.15rem;
+  }
+
+  .auth-register-form.is-booking .auth-input,
+  .auth-register-form.is-booking .form-control.auth-input:not(.auth-input-wrap .auth-input),
+  .auth-register-form.is-booking .auth-input-wrap .auth-input {
+    min-height: 2.15rem;
+    padding-top: 0.28rem;
+    padding-bottom: 0.28rem;
+  }
+
+  .auth-register-form.is-booking .auth-register-field .form-text,
+  .auth-register-form.is-booking .auth-register-field .invalid-feedback {
+    margin-top: 0.1rem;
+  }
+
+  .auth-register-form.is-booking .auth-btn-primary,
+  .auth-register-form.is-booking .auth-btn-google {
+    min-height: 2.15rem;
+    padding: 0.28rem 0.85rem;
+  }
+
+  .auth-register-form.is-booking .auth-register-actions {
+    padding-top: 0.25rem;
+  }
+
+  .auth-register-form.is-booking .auth-register-actions-primary {
+    gap: 0.28rem;
+  }
+}
+
+@media (min-width: 992px) and (max-height: 700px) {
+  .auth-card--register:has(.auth-register-form.is-booking) .auth-title {
+    font-size: 1.05rem;
+    margin-bottom: 0;
+  }
+
+  .auth-register-form.is-booking {
+    gap: 0.28rem;
+  }
+
+  .auth-register-form.is-booking .biz-card {
+    min-height: 2.6rem;
   }
 }
 
@@ -4854,7 +4944,8 @@ body {
 
 .session-bill-product.is-added {
   border-color: #1f8f6a;
-  background: #e7f8ee;
+  background: var(--dreams-teal-soft);
+  color: var(--dreams-text);
 }
 
 .checkin-print-root {
@@ -5166,7 +5257,9 @@ body {
 }
 
 .bkcal-chip {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
   width: 100%;
   padding: 0.12rem 0.35rem;
   font-size: 0.75rem;
@@ -5174,6 +5267,18 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.bkcal-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bkcal-status-badge {
+  flex: 0 0 auto;
+  font-size: 0.58rem;
+  line-height: 1.2;
 }
 
 .bkcal-chip:hover,
@@ -5346,6 +5451,13 @@ body {
   font-weight: 600;
 }
 
+.bkcal-event-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
 .bkcal-event-meta {
   color: var(--dreams-text-muted);
 }
@@ -5372,14 +5484,82 @@ body {
 }
 
 .bkcal-detail {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.75rem;
-  align-items: center;
+  align-items: start;
   padding: 0.85rem 1rem;
   border-bottom: 1px solid var(--dreams-border);
   background: var(--dreams-surface-2);
+}
+
+.bkcal-detail-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.45rem;
+}
+
+.bkcal-detail-heading,
+.bkcal-detail-meta,
+.bkcal-detail-contact,
+.bkcal-detail-payments,
+.bkcal-detail-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.bkcal-detail-heading strong {
+  font-size: 1rem;
+}
+
+.bkcal-detail-time {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.bkcal-detail-contact {
+  gap: 0.9rem;
+}
+
+.bkcal-detail-payments .badge,
+.bkcal-detail-meta .badge {
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.bkcal-detail-answers {
+  align-items: stretch;
+}
+
+.bkcal-detail-answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--dreams-border);
+  border-radius: 0.4rem;
+  background: var(--dreams-surface);
+  font-size: 0.8rem;
+}
+
+.bkcal-detail-answer span,
+.bkcal-detail-notes span {
+  color: var(--dreams-text-muted);
+}
+
+.bkcal-detail-notes {
+  font-size: 0.85rem;
+}
+
+.bkcal-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  align-self: center;
 }
 
 .bkcal-detail.is-selected {
@@ -5418,6 +5598,14 @@ body {
 }
 
 @media (max-width: 720px) {
+  .bkcal-detail {
+    grid-template-columns: 1fr;
+  }
+
+  .bkcal-detail-actions {
+    justify-content: flex-start;
+  }
+
   .bkcal-toolbar {
     grid-template-columns: 1fr;
   }

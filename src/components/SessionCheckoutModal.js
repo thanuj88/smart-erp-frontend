@@ -13,6 +13,7 @@ import {
 } from '../utils/receipt';
 import { applyPromotionPrice } from '../utils/promotions';
 import { buildSessionBill, checkoutLines } from '../utils/sessionBill';
+import { applyBillTax } from '../utils/salePricing';
 
 function cartQty(cart, itemId) {
   return Number(cart?.[itemId] ?? cart?.[String(itemId)] ?? 0) || 0;
@@ -40,6 +41,7 @@ function SessionCheckoutModal({ booking, cart, items, promotions, sellStock, onC
     () => buildSessionBill(booking, cart, items, promotions, labels),
     [booking, cart, items, promotions, labels]
   );
+  const taxed = useMemo(() => applyBillTax(bill.total, settings), [bill.total, settings]);
 
   const changeQty = (line, next) => {
     if (line.locked) return;
@@ -84,7 +86,8 @@ function SessionCheckoutModal({ booking, cart, items, promotions, sellStock, onC
         idempotencyKey: checkoutKey,
         lines: checkoutLines(cart),
       });
-      const bookedTotal = result?.sale?.total ?? result?.total ?? bill.total;
+      const bookedTotal = result?.sale?.total ?? result?.total ?? taxed.grandTotal;
+      const bookedTax = result?.sale?.charges?.taxAmount ?? result?.charges?.taxAmount ?? taxed.taxAmount;
       const template = mergeReceipt(settings?.receipt, settings?.receiptFooter);
       const paper = getReceiptPaperSize(template.paperSize);
       await onPaid(result, {
@@ -92,14 +95,15 @@ function SessionCheckoutModal({ booking, cart, items, promotions, sellStock, onC
         preview: {
           businessName: storeName,
           currency,
-          taxRate: 0,
+          taxRate: taxed.taxRate,
+          taxIncluded: taxed.taxMode === 'inclusive',
           receipt: template,
           items: billToReceiptItems(bill.lines, currency),
           cashierName: user?.full_name || user?.fullName || user?.username || 'CASHIER',
           saleNumber: String(result.order_number || '').replace(/^#/, '') || `S${Date.now()}`,
           soldAt: new Date().toISOString(),
           subtotal: bill.total,
-          tax: 0,
+          tax: bookedTax,
           total: bookedTotal,
           tendered: bookedTotal,
           change: 0,
@@ -147,9 +151,15 @@ function SessionCheckoutModal({ booking, cart, items, promotions, sellStock, onC
                   <strong>{formatMoney(line.total)}</strong>
                 </div>
               ))}
+              {taxed.taxAmount > 0 ? (
+                <div className="session-bill-total">
+                  <span>{taxed.taxMode === 'inclusive' ? t('taxIncluded') : t('tax')}</span>
+                  <strong>{formatMoney(taxed.taxAmount)}</strong>
+                </div>
+              ) : null}
               <div className="session-bill-total">
                 <span>{t('total')}</span>
-                <strong>{formatMoney(bill.total)}</strong>
+                <strong>{formatMoney(taxed.grandTotal)}</strong>
               </div>
             </div>
             {sellStock && (

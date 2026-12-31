@@ -48,7 +48,7 @@ export function isEventVenue(type) {
   return type === 'play_area' || type === 'party_venue';
 }
 
-/** Booking shops do not take a down payment. Installment down payments stay on retail. */
+/** Booking businesses can collect an advance regardless of their venue profile. */
 export function usesBookingAdvance() {
-  return false;
+  return true;
 }

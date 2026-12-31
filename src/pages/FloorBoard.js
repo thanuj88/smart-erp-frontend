@@ -19,6 +19,9 @@ import { checkoutLines } from '../utils/sessionBill';
 import { applyPackagePrice } from '../utils/promotions';
 import { packageSoldOnResource } from '../utils/packageResources';
 import { priceSession } from '../utils/sessionPricing';
+import { phoneValidationMessage } from '../utils/phone';
+import { useCustomerPhoneMatch } from '../hooks/useCustomerPhoneMatch';
+import CustomerPhoneMatch from '../components/CustomerPhoneMatch';
 
 const OPEN = new Set(['pending', 'reserved', 'checked_in']);
 
@@ -55,11 +58,11 @@ function cartFromAddOns(addOns) {
 
 function FloorBoard() {
   const { t } = useTranslation();
-  const { term, hasModule } = useAuth();
+  const { term, hasModule, hasFeature } = useAuth();
   const { confirm } = useConfirm();
   const { formatMoney, settings } = useTenantSettings();
   const storeName = useBusinessName();
-  const sellStock = hasModule('inventory');
+  const sellStock = hasModule('inventory') && hasFeature('bookingStock');
   const peopleWord = term('people').toLowerCase();
   const resourceWord = term('resource').toLowerCase();
   const [resources, setResources] = useState([]);
@@ -79,6 +82,20 @@ function FloorBoard() {
   const [promotions, setPromotions] = useState([]);
   const [printJob, setPrintJob] = useState(null);
   const [receiptJob, setReceiptJob] = useState(null);
+
+  const changeAddOnQuantity = (bookingId, itemId, quantity) => {
+    setCarts((prev) => {
+      const nextCart = { ...(prev[bookingId] || {}) };
+      if (quantity <= 0) delete nextCart[String(itemId)];
+      else nextCart[String(itemId)] = quantity;
+      return { ...prev, [bookingId]: nextCart };
+    });
+  };
+
+  const openAddOns = (booking) => {
+    setCarts((prev) => ({ ...prev, [booking.id]: cartFromAddOns(booking.add_ons) }));
+    setAddOnsFor(booking);
+  };
 
   const printCheckin = (booking) => {
     const job = checkinPrintJob(booking, {
@@ -308,8 +325,8 @@ function FloorBoard() {
                       +{minutes} {t('minutesShort')}
                     </button>
                     {sellStock && (
-                      <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setAddOnsFor(booking)}>
-                        {t('addOns')}
+                      <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => openAddOns(booking)}>
+                        {(booking.add_ons || []).length > 0 ? t('editAddOns') : t('addOns')}
                       </button>
                     )}
                     <button type="button" className="btn btn-success btn-sm" disabled={busyId === booking.id} onClick={() => openCheckout(booking)}>
@@ -381,6 +398,7 @@ function FloorBoard() {
           packages={packages}
           promotions={promotions}
           formatMoney={formatMoney}
+          countryCode={settings?.countryCode}
           peopleWord={peopleWord}
           resourceWord={resourceWord}
           onClose={() => setCheckInFor(null)}
@@ -399,10 +417,50 @@ function FloorBoard() {
           <div className="modal-dialog">
             <div className="modal-content">
               <div className="modal-header">
-                <h5 className="modal-title">{t('addOns')}</h5>
+                <h5 className="modal-title">{(addOnsFor.add_ons || []).length > 0 ? t('editAddOns') : t('addOns')}</h5>
                 <button type="button" className="btn-close" onClick={() => setAddOnsFor(null)} aria-label="Close" />
               </div>
-              <div className="modal-body d-flex flex-wrap gap-2">
+              <div className="modal-body">
+                {Object.entries(carts[addOnsFor.id] || {})
+                  .filter(([, quantity]) => Number(quantity) > 0)
+                  .map(([itemId, quantity]) => {
+                    const item = items.find((row) => String(row.id) === String(itemId));
+                    const saved = (addOnsFor.add_ons || []).find((line) => String(line.item_id) === String(itemId));
+                    const name = item?.name || saved?.name || itemId;
+                    const count = Number(quantity) || 0;
+                    return (
+                      <div key={itemId} className="d-flex align-items-center gap-2 border rounded p-2 mb-2">
+                        <span className="me-auto">{name}</span>
+                        <button
+                          type="button"
+                          className="btn btn-outline-secondary btn-sm"
+                          disabled={count <= 1}
+                          aria-label={`${t('editAddOns')}: ${name} -`}
+                          onClick={() => changeAddOnQuantity(addOnsFor.id, itemId, count - 1)}
+                        >
+                          <i className="bi bi-dash" aria-hidden="true" />
+                        </button>
+                        <span className="text-nowrap">{count}</span>
+                        <button
+                          type="button"
+                          className="btn btn-outline-secondary btn-sm"
+                          aria-label={`${t('editAddOns')}: ${name} +`}
+                          onClick={() => changeAddOnQuantity(addOnsFor.id, itemId, count + 1)}
+                        >
+                          <i className="bi bi-plus" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline-danger btn-sm"
+                          aria-label={`${t('remove')} ${name}`}
+                          title={t('remove')}
+                          onClick={() => changeAddOnQuantity(addOnsFor.id, itemId, 0)}
+                        >
+                          <i className="bi bi-trash" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 {items.length === 0 && <p className="text-muted mb-0">{t('sidePosNeedsStock')}</p>}
                 {items.slice(0, 24).map((item) => {
                   const count = carts[addOnsFor.id]?.[item.id] || 0;
@@ -410,11 +468,8 @@ function FloorBoard() {
                     <button
                       type="button"
                       key={item.id}
-                      className={`btn btn-sm ${count ? 'btn-primary' : 'btn-outline-secondary'}`}
-                      onClick={() => setCarts((prev) => ({
-                        ...prev,
-                        [addOnsFor.id]: { ...(prev[addOnsFor.id] || {}), [item.id]: count + 1 },
-                      }))}
+                      className={`btn btn-sm me-2 mb-2 ${count ? 'btn-primary' : 'btn-outline-secondary'}`}
+                      onClick={() => changeAddOnQuantity(addOnsFor.id, item.id, Number(count) + 1)}
                     >
                       {item.name}{count ? ` × ${count}` : ''}
                     </button>
@@ -422,6 +477,9 @@ function FloorBoard() {
                 })}
               </div>
               <div className="modal-footer">
+                <button type="button" className="btn btn-outline-secondary" onClick={() => setAddOnsFor(null)}>
+                  {t('cancel')}
+                </button>
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -508,7 +566,7 @@ function FloorBoard() {
   );
 }
 
-function CheckInModal({ resources, initialResource, bookings, now, packages, promotions, formatMoney, peopleWord, resourceWord, onClose, onSaved, onError }) {
+function CheckInModal({ resources, initialResource, bookings, now, packages, promotions, formatMoney, countryCode, peopleWord, resourceWord, onClose, onSaved, onError }) {
   const { t } = useTranslation();
   const pickArea = resources.length > 1;
   const [resourceId, setResourceId] = useState(
@@ -522,9 +580,17 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
   const [people, setPeople] = useState('1');
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
+  const [addCustomer, setAddCustomer] = useState(false);
   const [answers, setAnswers] = useState({});
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const phoneMatch = useCustomerPhoneMatch(guestPhone, true);
+  const alreadyCustomer = phoneMatch.status === 'matched';
+  const hasCustomerDetails = Boolean(guestName.trim() && guestPhone.trim());
+  const matchedName = alreadyCustomer
+    ? String(phoneMatch.customer?.name || '').trim()
+    : '';
+  const nameLocked = Boolean(matchedName);
   const selected = offered.find((pkg) => String(pkg.id) === packageId);
   const selectedPrice = selected ? applyPackagePrice(selected.base_price, selected.id, promotions) : null;
   const priceFactor = selectedPrice?.listPrice > 0 ? selectedPrice.price / selectedPrice.listPrice : 1;
@@ -537,10 +603,21 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
       })
     : null;
   const questions = selected?.questions || [];
+  const saveAsCustomer = addCustomer || hasCustomerDetails;
   const session = walkInWindow(now, selected?.base_minutes || 60);
   const places = resource ? occupancy(bookings, resource, session.from, session.to, now) : { remaining: 0, capacity: 0 };
   const requested = selected?.book_whole ? (places.capacity || Number(people) || 1) : Number(people);
   const blocked = Boolean(resource) && (places.remaining < 1 || requested > places.remaining);
+
+  useEffect(() => {
+    if (phoneMatch.customer?.name) {
+      setGuestName(phoneMatch.customer.name);
+    }
+  }, [phoneMatch.customer]);
+
+  useEffect(() => {
+    if (alreadyCustomer) setAddCustomer(false);
+  }, [alreadyCustomer]);
 
   const chooseResource = (next) => {
     const nextId = String(next.id);
@@ -562,6 +639,17 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
       setFormError(t('walkInHeld', { count: places.remaining, people: peopleWord }));
       return;
     }
+    if (saveAsCustomer) {
+      if (!guestName.trim()) {
+        setFormError(t('guestNameRequired'));
+        return;
+      }
+      const phoneError = phoneValidationMessage(guestPhone, countryCode);
+      if (phoneError) {
+        setFormError(phoneError);
+        return;
+      }
+    }
     setSaving(true);
     setFormError('');
     try {
@@ -571,6 +659,7 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
         people: Number(people),
         customer_name: guestName.trim() || null,
         customer_phone: guestPhone.trim() || null,
+        add_customer: saveAsCustomer,
         answers,
         starts_at: toOffsetIso(new Date()),
         walk_in: true,
@@ -661,9 +750,16 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
                 <label className="form-label" htmlFor="floor-people">{t('people')}</label>
                 <input id="floor-people" type="number" min="1" max={resource ? Math.max(1, places.remaining) : undefined} className="form-control mb-2" value={people} onChange={(e) => setPeople(e.target.value)} required />
                 {quote && <p className="small text-muted mb-2">{t('charge')} {formatMoney(quote.charge)}</p>}
-                <label className="form-label" htmlFor="floor-guest">{t('guestName')}</label>
-                <input id="floor-guest" className="form-control mb-2" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
-                <label className="form-label" htmlFor="floor-phone">{t('phone')}</label>
+                <label className="form-label" htmlFor="floor-guest">{t('guestName')}{addCustomer ? ' *' : ''}</label>
+                <input
+                  id="floor-guest"
+                  className={`form-control mb-2${nameLocked ? ' bg-light' : ''}`}
+                  value={nameLocked ? matchedName : guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  required={addCustomer}
+                  readOnly={nameLocked}
+                />
+                <label className="form-label" htmlFor="floor-phone">{t('phone')}{addCustomer ? ' *' : ''}</label>
                 <input
                   id="floor-phone"
                   type="tel"
@@ -673,6 +769,7 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
                   pattern="[+]?[0-9]*"
                   placeholder={t('phoneLocalPlaceholder')}
                   value={guestPhone}
+                  required={addCustomer}
                   onChange={(e) => setGuestPhone(e.target.value.replace(/[^0-9+]/g, '').replace(/(?!^)\+/g, ''))}
                   onBlur={async (e) => {
                     const phone = e.target.value.trim();
@@ -684,6 +781,11 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
                       /* Walk-in check-in can continue without a saved customer. */
                     }
                   }}
+                />
+                <CustomerPhoneMatch
+                  status={phoneMatch.status}
+                  customer={phoneMatch.customer}
+                  showNew={addCustomer || (hasCustomerDetails && phoneMatch.status === 'none')}
                 />
               </div>
               {questions.length > 0 && (
@@ -707,6 +809,25 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
             </div>
           </div>
           <div className="modal-footer">
+            <button
+              type="button"
+              className={`btn me-auto ${
+                alreadyCustomer || phoneMatch.status === 'loading'
+                  ? 'btn-outline-secondary'
+                  : addCustomer
+                    ? 'btn-primary'
+                    : 'btn-outline-primary'
+              }`}
+              aria-pressed={addCustomer}
+              disabled={alreadyCustomer || phoneMatch.status === 'loading'}
+              title={alreadyCustomer ? t('addCustomerAlready') : t('addCustomerHelp')}
+              onClick={() => {
+                setAddCustomer((on) => !on);
+                setFormError('');
+              }}
+            >
+              {t('addCustomer')}
+            </button>
             <button type="button" className="btn btn-outline-secondary" onClick={onClose}>{t('Cancel')}</button>
             <button type="submit" className="btn btn-success" disabled={saving || !resource || !packageId || blocked}>{t('checkIn')}</button>
           </div>

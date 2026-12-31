@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatMoney } from '../utils/currency';
+import { applyBillTax } from '../utils/salePricing';
 import { resolveProductImageUrl } from '../utils/productImage';
 import { SAMPLE_RECEIPT_ITEMS, getReceiptPaperSize, formatVoucherOfferValue } from '../utils/receipt';
 import { APP_NAME } from '../config/app';
@@ -10,6 +11,7 @@ const ReceiptPreview = ({
   businessName = APP_NAME,
   currency,
   taxRate = 0,
+  taxMode = 'none',
   receipt,
   items = SAMPLE_RECEIPT_ITEMS,
   cashierName = 'CASHIER',
@@ -17,6 +19,7 @@ const ReceiptPreview = ({
   soldAt,
   subtotal: subtotalProp,
   tax: taxProp,
+  taxIncluded = false,
   total: totalProp,
   tendered,
   change,
@@ -32,8 +35,10 @@ const ReceiptPreview = ({
   const store = (businessName || APP_NAME).trim() || APP_NAME;
   const computedSubtotal = items.reduce((sum, item) => sum + Number(item.price || 0), 0);
   const subtotal = subtotalProp != null ? Number(subtotalProp) : computedSubtotal;
-  const tax = taxProp != null ? Number(taxProp) : subtotal * (Number(taxRate) || 0) / 100;
-  const total = totalProp != null ? Number(totalProp) : subtotal + tax;
+  const previewTax = applyBillTax(subtotal, { taxMode, taxRate });
+  const tax = taxProp != null ? Number(taxProp) : previewTax.taxAmount;
+  const taxIsIncluded = taxIncluded || taxMode === 'inclusive' || previewTax.taxMode === 'inclusive';
+  const total = totalProp != null ? Number(totalProp) : previewTax.grandTotal;
   const tenderedAmount = tendered != null ? Number(tendered) : total;
   const changeAmount = change != null ? Number(change) : Math.max(0, tenderedAmount - total);
   const voucherOfferValue = formatVoucherOfferValue(receipt, currency);
@@ -109,12 +114,6 @@ const ReceiptPreview = ({
           <span>{subtotalLabel}</span>
           <span>{formatMoney(subtotal, currency)}</span>
         </div>
-        {tax > 0 ? (
-          <div className="receipt-preview-item-row">
-            <span>Tax</span>
-            <span>{formatMoney(tax, currency)}</span>
-          </div>
-        ) : null}
         {adjustmentLines.map((line) => (
           <div
             className={`receipt-preview-item-row${line.negative ? ' receipt-preview-discount' : ''}`}
@@ -127,6 +126,12 @@ const ReceiptPreview = ({
             </span>
           </div>
         ))}
+        {tax > 0 ? (
+          <div className="receipt-preview-item-row">
+            <span>{taxIsIncluded ? 'Tax included' : 'Tax'}</span>
+            <span>{formatMoney(tax, currency)}</span>
+          </div>
+        ) : null}
         <div className="receipt-preview-item-row receipt-preview-total">
           <span>{totalLabel}</span>
           <span>{formatMoney(total, currency)}</span>

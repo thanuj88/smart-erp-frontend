@@ -35,6 +35,7 @@ import { isMemberLookupPending } from '../utils/memberLookup';
 import { planMatchesSearch } from '../utils/planSearch';
 import { billToReceiptItems, mergeReceipt, getReceiptPaperSize, receiptPrintPageSize, createInstallmentReceiptPrintJob, createReturnReceiptPrintJob } from '../utils/receipt';
 import { applyPromotionPrice, roundMoney } from '../utils/promotions';
+import { applyBillTax } from '../utils/salePricing';
 import { resolveBusinessName } from '../config/app';
 import ReceiptPrintLayer from '../components/ReceiptPrintLayer';
 import './SellItems.css';
@@ -90,8 +91,9 @@ const formatTimer = (seconds) => {
 function SellItems() {
   const { t } = useTranslation();
   const { formatMoney, currency, settings } = useCurrency();
-  const { user, hasModule } = useAuth();
+  const { user, hasModule, hasFeature } = useAuth();
   const installmentsOn = hasModule('installments');
+  const installmentSalesOn = installmentsOn && hasFeature('installments');
   const { confirm } = useConfirm();
   const { setSaleGuard } = usePosSaleGuard();
 
@@ -161,7 +163,7 @@ function SellItems() {
   const [returnQtys, setReturnQtys] = useState({});
   const [returnReason, setReturnReason] = useState('');
   const [returnType, setReturnType] = useState('cash');
-  const [returnManagerPin, setReturnManagerPin] = useState('');
+  const [returnPin, setReturnPin] = useState('');
   const [returnReceiptId, setReturnReceiptId] = useState('');
   const [returnWarrantyMonths, setReturnWarrantyMonths] = useState('');
   const openedHoldRef = React.useRef(false);
@@ -425,14 +427,15 @@ function SellItems() {
         preview: {
           businessName: resolveBusinessName(settings),
           currency,
-          taxRate: 0,
+          taxRate: extras.taxRate != null ? extras.taxRate : 0,
+          taxIncluded: extras.taxMode === 'inclusive',
           receipt: template,
           items: billToReceiptItems(billItems, currency),
           cashierName: user?.full_name || user?.fullName || user?.username || 'CASHIER',
           saleNumber: String(orderRef || '').replace(/^#/, '') || `S${Date.now()}`,
           soldAt: new Date().toISOString(),
-          subtotal: charged,
-          tax: 0,
+          subtotal: extras.subtotal != null ? extras.subtotal : charged,
+          tax: extras.tax != null ? extras.tax : 0,
           total: extras.total != null ? extras.total : charged,
           tendered: extras.tendered != null ? extras.tendered : charged,
           change: extras.change != null ? extras.change : 0,
@@ -454,7 +457,7 @@ function SellItems() {
         const [categoriesData, itemsData, settingsData, promotionsData] = await Promise.all([
           categoryService.getAll(),
           itemService.getAvailable(),
-          installmentsOn ? installmentSettingsService.getAll().catch(() => []) : Promise.resolve([]),
+          installmentSalesOn ? installmentSettingsService.getAll().catch(() => []) : Promise.resolve([]),
           promotionService.getActive().catch(() => []),
         ]);
         setCategories(categoriesData);
@@ -487,7 +490,7 @@ function SellItems() {
     } finally {
       setLoading(false);
     }
-  }, [mode, t, installmentsOn]);
+  }, [mode, t, installmentsOn, installmentSalesOn]);
 
   useEffect(() => {
     loadData();
@@ -672,8 +675,20 @@ function SellItems() {
     const discountAmount = discountEnabled
       ? roundMoney(Math.min(parseBillAmount(discount) + itemsTotal * (discountPct / 100), maxDiscount))
       : 0;
-    const grandTotal = roundMoney(Math.max(0, itemsTotal + shippingAmount - discountAmount));
-    return { itemsTotal, shippingAmount, shippingPct, discountAmount, discountPct, grandTotal };
+    const netTotal = roundMoney(Math.max(0, itemsTotal + shippingAmount - discountAmount));
+    const taxed = applyBillTax(netTotal, settings);
+    return {
+      itemsTotal,
+      shippingAmount,
+      shippingPct,
+      discountAmount,
+      discountPct,
+      netTotal,
+      taxAmount: taxed.taxAmount,
+      taxRate: taxed.taxRate,
+      taxMode: taxed.taxMode,
+      grandTotal: taxed.grandTotal,
+    };
   };
 
   const discountGate = assessPosDiscount({
@@ -854,9 +869,13 @@ function SellItems() {
       });
       const charges = calculateCharges();
       const bookedTotal = result?.total != null ? result.total : charges.grandTotal;
+      const bookedTax = result?.charges?.taxAmount != null ? result.charges.taxAmount : charges.taxAmount;
       printSaleReceipt(bill, {
         total: bookedTotal,
         tendered: bookedTotal,
+        tax: bookedTax,
+        taxRate: result?.charges?.taxRate != null ? result.charges.taxRate : charges.taxRate,
+        taxMode: result?.charges?.taxMode || charges.taxMode,
         adjustmentLines: getAdjustmentLines(charges),
       });
       setSuccess(t('posSaleCompleted'));
@@ -943,12 +962,16 @@ function SellItems() {
         ...discountApprovalFields(),
       });
       const preview = calculateInstallmentPreview();
+      const charges = calculateCharges();
       const bookedTotal = result?.total != null ? result.total : preview.total;
       printSaleReceipt(bill, {
         total: bookedTotal,
         tendered: preview.downPayment,
         tenderedLabel: 'Down payment',
         showChange: false,
+        tax: result?.charges?.taxAmount != null ? result.charges.taxAmount : charges.taxAmount,
+        taxRate: result?.charges?.taxRate != null ? result.charges.taxRate : charges.taxRate,
+        taxMode: result?.charges?.taxMode || charges.taxMode,
         adjustmentLines: getAdjustmentLines(),
         extraTotalLines: [
           { label: 'Balance', value: preview.remaining },
@@ -1118,7 +1141,7 @@ function SellItems() {
       });
       setReturnQtys(nextQty);
       setReturnReason('');
-      setReturnManagerPin('');
+      setReturnPin('');
       setReturnReceiptId('');
       setReturnWarrantyMonths('');
     } catch (err) {
@@ -1198,7 +1221,7 @@ function SellItems() {
     cashRefundApprovalThreshold: settings?.cashRefundApprovalThreshold,
     saleDate: returnOrder?.sale_date,
     reason: returnReason,
-    managerPin: returnManagerPin,
+    userPin: returnPin,
     salesReceiptId: returnReceiptId,
     warrantyMonths: returnWarrantyMonths,
     orderNumber: returnOrder?.order_number,
@@ -1209,7 +1232,7 @@ function SellItems() {
     settings,
     returnOrder,
     returnReason,
-    returnManagerPin,
+    returnPin,
     returnReceiptId,
     returnWarrantyMonths,
   ]);
@@ -1234,7 +1257,7 @@ function SellItems() {
       returnGate.needsWarranty
         ? t('returnWarrantyConfirm', { months: returnWarrantyMonths, receipt: returnReceiptId.trim() })
         : '',
-      returnGate.needsManager ? t('returnManagerConfirm') : '',
+      returnGate.needsPin ? t('returnPinConfirm') : '',
     ].filter(Boolean).join(' ');
     const ok = await confirm({
       title: t('Confirm return'),
@@ -1256,7 +1279,7 @@ function SellItems() {
           saleId: line.id,
           quantity: line.returnQty,
         })),
-        ...(returnGate.needsManager ? { managerPin: returnManagerPin.trim() } : {}),
+        ...(returnGate.needsPin ? { userPin: returnPin.trim() } : {}),
         ...(returnGate.needsWarranty
           ? { salesReceiptId: returnReceiptId.trim(), warrantyMonths: Number(returnWarrantyMonths) }
           : {}),
@@ -1284,7 +1307,7 @@ function SellItems() {
     } catch (err) {
       setError(err.response?.data?.error || t('Failed to process return'));
     } finally {
-      setReturnManagerPin('');
+      setReturnPin('');
       setProcessing(false);
     }
   };
@@ -1924,6 +1947,15 @@ function SellItems() {
                 />
               </div>
             ) : null}
+            {calculateCharges().taxAmount > 0 ? (
+              <div className="pos-summary-row">
+                <span>
+                  {calculateCharges().taxMode === 'inclusive' ? t('taxIncluded') : t('tax')}
+                  {calculateCharges().taxRate > 0 ? ` (${calculateCharges().taxRate}%)` : ''}
+                </span>
+                <span>{formatMoney(calculateCharges().taxAmount)}</span>
+              </div>
+            ) : null}
             <div className="pos-summary-total">
               <span>{t('total')}</span>
               <span>{formatMoney(total)}</span>
@@ -1994,7 +2026,7 @@ function SellItems() {
         <button type="button" className={`pos-mode-btn${mode === 'cash' ? ' active' : ''}`} onClick={() => setMode('cash')}>
           💰 {t('cashSale')}
         </button>
-        {installmentsOn && (
+        {installmentSalesOn && (
           <button
             type="button"
             className={`pos-mode-btn${mode === 'installment' ? ' active' : ''}`}
@@ -2232,18 +2264,18 @@ function SellItems() {
                   />
                 </>
               )}
-              {returnGate.needsManager && (
+              {returnGate.needsPin && (
                 <>
-                  <label className="form-label mt-3" htmlFor="return-manager-pin">{t('managerPin')}</label>
+                  <label className="form-label mt-3" htmlFor="return-pin">{t('userPin')}</label>
                   <input
-                    id="return-manager-pin"
+                    id="return-pin"
                     className="form-control"
                     type="password"
                     inputMode="numeric"
                     autoComplete="off"
                     maxLength={8}
-                    value={returnManagerPin}
-                    onChange={(e) => setReturnManagerPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                    value={returnPin}
+                    onChange={(e) => setReturnPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
                   />
                 </>
               )}

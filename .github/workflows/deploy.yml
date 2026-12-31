@@ -34,11 +34,15 @@ jobs:
           REACT_APP_RECAPTCHA_SITE_KEY: ${{ vars.RECAPTCHA_SITE_KEY }}
           # react-scripts fails the build on lint warnings when CI=true.
           CI: false
+      # Staging is switched off to save cost, so dev only checks that the app builds.
+      # To bring it back, set the repository variable STAGING_ENABLED to true.
       - uses: aws-actions/configure-aws-credentials@v4
+        if: github.ref_name == 'main' || vars.STAGING_ENABLED == 'true'
         with:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/posbright-${{ env.STAGE }}-github-app-deploy
           aws-region: ap-south-1
       - name: Upload to S3 and refresh CloudFront
+        if: github.ref_name == 'main' || vars.STAGING_ENABLED == 'true'
         run: |
           BUCKET=$(aws ssm get-parameter --name "/posbright-deploy/${STAGE}/app-bucket" --query Parameter.Value --output text)
           DISTRIBUTION=$(aws ssm get-parameter --name "/posbright-deploy/${STAGE}/app-distribution" --query Parameter.Value --output text)
