@@ -9,6 +9,7 @@ const es = {
   'POS Register': 'Caja POS',
   inventory: 'Inventario',
   items: 'Artículos',
+  productsNav: 'Productos',
   categories: 'Categorías',
   promotions: 'Promociones',
   settings: 'Ajustes',

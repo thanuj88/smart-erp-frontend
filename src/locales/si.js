@@ -9,6 +9,7 @@ const si = {
   'POS Register': 'POS රෙජිස්ටරය',
   inventory: 'ඉන්වෙන්ටරි',
   items: 'භාණ්ඩ',
+  productsNav: 'භාණ්ඩ',
   categories: 'වර්ග',
   promotions: 'ප්‍රවර්ධන',
   settings: 'සැකසුම්',

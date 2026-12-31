@@ -10,6 +10,7 @@ const en = {
   'POS Register': 'POS Register',
   inventory: 'Inventory',
   items: 'Items',
+  productsNav: 'Products',
   categories: 'Categories',
   promotions: 'Promotions',
   resources: 'Zones',

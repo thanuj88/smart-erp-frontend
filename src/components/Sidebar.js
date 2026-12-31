@@ -101,7 +101,7 @@ const Sidebar = () => {
 
         <SidebarSection title={t('sidebarCatalog') || 'Catalog'}>
           {inventoryOn && showInventory && (
-            <NavItem to="/inventory" icon="bi-box-seam" label={t('items') || 'Items'} />
+            <NavItem to="/inventory" icon="bi-box-seam" label={t('productsNav')} />
           )}
           {inventoryOn && showCategories && (
             <NavItem to="/categories" icon="bi-tags" label={t('categories')} />

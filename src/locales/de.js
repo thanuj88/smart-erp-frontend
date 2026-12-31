@@ -9,6 +9,7 @@ const de = {
   'POS Register': 'POS-Kasse',
   inventory: 'Bestand',
   items: 'Artikel',
+  productsNav: 'Produkte',
   categories: 'Kategorien',
   promotions: 'Aktionen',
   settings: 'Einstellungen',
