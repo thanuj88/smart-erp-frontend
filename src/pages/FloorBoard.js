@@ -762,13 +762,15 @@ function CheckInModal({ resources, initialResource, bookings, now, packages, pro
                 <label className="form-label" htmlFor="floor-phone">{t('phone')}{addCustomer ? ' *' : ''}</label>
                 <input
                   id="floor-phone"
+                  type="tel"
                   className="form-control"
                   inputMode="tel"
                   autoComplete="tel"
+                  pattern="[+]?[0-9]*"
                   placeholder={t('phoneLocalPlaceholder')}
                   value={guestPhone}
                   required={addCustomer}
-                  onChange={(e) => setGuestPhone(e.target.value)}
+                  onChange={(e) => setGuestPhone(e.target.value.replace(/[^0-9+]/g, '').replace(/(?!^)\+/g, ''))}
                   onBlur={async (e) => {
                     const phone = e.target.value.trim();
                     if (!phone) return;
