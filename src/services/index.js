@@ -104,6 +104,10 @@ export const settingsService = {
     const response = await api.put('/settings/modules', { enabledModules });
     return response.data;
   },
+  resetBusinessData: async () => {
+    const response = await api.post('/settings/reset-business-data', { confirmation: 'RESET' });
+    return response.data;
+  },
 };
 
 export const platformService = {
